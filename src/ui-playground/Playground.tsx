@@ -7,6 +7,8 @@ import { usePreviewSheet } from "./usePreviewSheet";
 import { MOTION_TOKENS, motionVariables } from "./motion-tokens";
 import { UiSoundEngine, supportsUiAudio } from "./UiSoundEngine";
 import { isUiSound, SOUND_LIMITS } from "./sound-recipes";
+import { ComponentGallery, SoundLab } from "./ReviewGallery";
+import { ReviewChecklist } from "./ReviewChecklist";
 import { EntityArt } from "./PixelArt";
 import { capabilities, categories, filterCatalog, makeCatalog, type Selection, type CatalogEntry, type Command } from "./catalog";
 
@@ -53,6 +55,7 @@ function Minimap({ expanded, setExpanded }: { expanded: boolean; setExpanded: (v
 }
 
 export function Playground() {
+  const [view,setView]=useState<"hud"|"gallery"|"audio"|"review">("hud");
   const [viewport,setViewport]=useState<string>("fit");
   const [selection,setSelection]=useState<Selection>("none");
   const [stress,setStress]=useState(false);
@@ -68,6 +71,23 @@ export function Playground() {
   },[audio]);
   const { pane, displayedPane, setPane, sheetRef, fallbackRef } = usePreviewSheet<Pane>("build");
   const dockRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [fitHeight,setFitHeight]=useState(500);
+  useEffect(()=>{
+    if(view!=="hud")return;
+    const preview=previewRef.current;
+    if(!preview)return;
+    const resize=()=>{
+      const footer=preview.parentElement?.querySelector("footer");
+      const available=window.innerHeight-preview.getBoundingClientRect().top-(footer?.getBoundingClientRect().height??0)-12;
+      setFitHeight(Math.max(320,Math.floor(available)));
+    };
+    resize();
+    const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(resize):null;
+    if(preview.parentElement){const header=preview.parentElement.querySelector("header");const nav=preview.parentElement.querySelector("nav");if(header)observer?.observe(header);if(nav)observer?.observe(nav);}
+    window.addEventListener("resize",resize);
+    return()=>{observer?.disconnect();window.removeEventListener("resize",resize);};
+  },[view]);
   const [mode,setMode]=useState<string | null>(null);
   const [target,setTarget]=useState<{x:number;y:number}|null>(null);
   const [expanded,setExpanded]=useState(false);
@@ -121,11 +141,15 @@ export function Playground() {
       <label className="ss-volume">Volume <input type="range" min={0} max={100} value={Math.round(soundVolume*100)} onChange={e=>{
         const value=Number(e.target.value)/100;setSoundVolume(value);audio.setVolume(value);
       }} aria-label="UI sound volume"/><output>{Math.round(soundVolume*100)}%</output></label>
-      <GameButton data-sfx="silent" disabled={!soundEnabled} onClick={()=>void audio.play("order")}>Test sound</GameButton>
+      <GameButton data-sfx="silent" disabled={!soundEnabled||soundVolume===0} onClick={()=>void audio.play("order")}>Test sound</GameButton>
       <GameButton data-sfx="cancel" onClick={()=>{select("none");setStress(false);setExpanded(false);setQueue([{id:1,name:"Scout",art:"scout",progress:64}]);setNextId(2);}}>Reset</GameButton>
     </header>
-    <div className="ss-preview-scroll">
-      <div className="ss-frame" style={{width:frame.width ?? "100%",height:frame.height ?? "max(320px, calc(100dvh - 108px))"}}>
+    <nav className="ss-review-nav" aria-label="Playground views">
+      {([["hud","HUD Preview"],["gallery","Component Gallery"],["audio","Sound Lab"],["review","Review checklist"]] as const).map(([id,label])=>
+        <GameButton key={id} aria-pressed={view===id} onClick={()=>{setView(id);if(id!=="hud"){setPane(null);setMode(null);setExpanded(false);}}}>{label}</GameButton>)}
+    </nav>
+    <div ref={previewRef} className="ss-preview-scroll" hidden={view!=="hud"}>
+      <div className="ss-frame" style={{width:frame.width ?? "100%",height:frame.height ?? fitHeight}}>
         <div className="ss-hud" data-pane={pane ?? undefined}>
           <Battlefield selection={selection} onSelect={select} mode={mode} target={target} onTarget={(x,y)=>{setTarget({x,y});setFeedback("Simulated "+mode+" target selected.");setMode(null);}}/>
           <GamePanel className="ss-topbar" aria-label="Resource overview">
@@ -166,6 +190,9 @@ export function Playground() {
         </div>
       </div>
     </div>
+    {view==="gallery" && <div className="ss-review-content"><ComponentGallery/></div>}
+    {view==="audio" && <div className="ss-review-content"><SoundLab audio={audio} enabled={soundEnabled} volume={soundVolume}/></div>}
+    <div className="ss-review-content" hidden={view!=="review"}><ReviewChecklist/></div>
     <footer className="ss-lab-footer">Layout study • no reducers, sockets, real orders, or production assets. Fixed viewport presets scroll horizontally if wider than your browser.</footer>
   </main>;
 }
