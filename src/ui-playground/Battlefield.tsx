@@ -20,15 +20,15 @@ export function Battlefield({ selection, onSelect, mode, onTarget, target }: {
         {[[0,0],[-24,8],[21,17],[-8,27]].map(([a,b],j)=><g key={j} transform={`translate(${a} ${b})`}><rect x="-7" y="-7" width="14" height="14" fill="#285a3d"/><path d="M-5-5h9v8h-9z" fill="#77a74d"/></g>)}
       </g>)}
     </svg>
-    <button type="button" className="ss-water-target" aria-label={mode ? "Choose a simulated target" : "Clear selection"} onClick={event=>{
+    <button type="button" data-sfx={mode?(mode.startsWith("Place ")?"build":"order"):"click"} className="ss-water-target" aria-label={mode ? "Choose a simulated target" : "Clear selection"} onClick={event=>{
       if (!mode) return onSelect("none");
       const rect=event.currentTarget.getBoundingClientRect();
       onTarget(event.detail === 0 ? 50 : (event.clientX-rect.left)/rect.width*100, event.detail === 0 ? 50 : (event.clientY-rect.top)/rect.height*100);
     }}/>
     <div className="ss-base" aria-hidden="true"><div className="ss-deck"/><EntityArt kind="command_core"/><EntityArt kind="workshop"/><EntityArt kind="salvage_rig"/></div>
-    <button className="ss-world-entity ss-yard" aria-label="Select Shipyard" aria-pressed={selection==="shipyard"} onClick={()=>onSelect("shipyard")}><EntityArt kind="shipyard"/></button>
-    <button className="ss-world-entity ss-scout" aria-label="Select Scout" aria-pressed={selection==="scout" || selection==="fleet"} onClick={()=>onSelect("scout")}><EntityArt kind="scout"/></button>
-    <button className="ss-world-entity ss-fleet" aria-label="Select fleet" aria-pressed={selection==="fleet"} onClick={()=>onSelect("fleet")}><EntityArt kind="gunboat"/></button>
+    <button data-sfx="select" className="ss-world-entity ss-yard" aria-label="Select Shipyard" aria-pressed={selection==="shipyard"} onClick={()=>onSelect("shipyard")}><EntityArt kind="shipyard"/></button>
+    <button data-sfx="select" className="ss-world-entity ss-scout" aria-label="Select Scout" aria-pressed={selection==="scout" || selection==="fleet"} onClick={()=>onSelect("scout")}><EntityArt kind="scout"/></button>
+    <button data-sfx="select" className="ss-world-entity ss-fleet" aria-label="Select fleet" aria-pressed={selection==="fleet"} onClick={()=>onSelect("fleet")}><EntityArt kind="gunboat"/></button>
     <div className="ss-world-entity ss-enemy" aria-hidden="true"><EntityArt kind="siege"/></div>
     {target && <span className="ss-target-marker" style={{left:target.x+"%",top:target.y+"%"}} aria-hidden="true"/>}
   </div>;

@@ -265,3 +265,6 @@
   .ss-preview-dialog { animation: none !important; transition: none !important; }
   .ss-lab .ss-button:active { translate: none; }
 }
+
+.ss-volume input{width:86px;min-height:44px;accent-color:var(--ss-accent)}
+.ss-volume output{font-family:var(--ss-number-font);min-width:3ch;text-align:right}

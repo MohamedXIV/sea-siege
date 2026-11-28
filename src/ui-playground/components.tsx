@@ -17,10 +17,10 @@ export function Meter({ label, value, max, tone = "health" }: { label: string; v
 const commandIcons = { move: ArrowUpRight, attack: Crosshair, harvest: Pickaxe, cancel: X, build: Hammer, details: Info };
 export function CommandButton({ command, active, onClick }: { command: Command; active?: boolean; onClick: () => void }) {
   const Icon = commandIcons[command.icon];
-  return <GameButton className={"ss-command ss-command-" + command.icon} aria-pressed={active} onClick={onClick}><Icon aria-hidden="true"/><span>{command.label}</span></GameButton>;
+  return <GameButton data-sfx={command.id==="cancel"?"cancel":command.mode?"click":"open"} className={"ss-command ss-command-" + command.icon} aria-pressed={active} onClick={onClick}><Icon aria-hidden="true"/><span>{command.label}</span></GameButton>;
 }
 export function EntityCard({ entry, onClick }: { entry: CatalogEntry; onClick: () => void }) {
-  return <GameButton className="ss-entity-card" onClick={onClick} disabled={entry.demo}>
+  return <GameButton data-sfx={entry.kind==="ship"?"queue":"click"} className="ss-entity-card" onClick={onClick} disabled={entry.demo}>
     <span className="ss-art-well"><EntityArt kind={entry.art}/></span><strong>{entry.name}</strong>
     <span className="ss-cost ss-card-cost">{Object.entries(entry.cost).map(([kind, amount]) => <span key={kind}><ResourceArt kind={kind}/><span>{amount} <span className="ss-sr-only">{kind}</span></span></span>)}</span>
     {entry.demo && <small className="ss-fixture-label">Layout fixture</small>}

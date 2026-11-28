@@ -5,6 +5,8 @@ import { GameButton, GamePanel, Meter, ResourceCounter, CommandButton, EntityCar
 import { Battlefield } from "./Battlefield";
 import { usePreviewSheet } from "./usePreviewSheet";
 import { MOTION_TOKENS, motionVariables } from "./motion-tokens";
+import { UiSoundEngine, supportsUiAudio } from "./UiSoundEngine";
+import { isUiSound, SOUND_LIMITS } from "./sound-recipes";
 import { EntityArt } from "./PixelArt";
 import { capabilities, categories, filterCatalog, makeCatalog, type Selection, type CatalogEntry, type Command } from "./catalog";
 
@@ -46,7 +48,7 @@ function Minimap({ expanded, setExpanded }: { expanded: boolean; setExpanded: (v
       {[[112,44],[120,49],[119,38]].map(([x,y],i)=><rect key={i} x={x} y={y} width="4" height="4" fill="#f17b75"/>)}
       <rect x="17" y="30" width="39" height="26" fill="none" stroke="#f1f6fa"/>
     </svg>
-    <GameButton className="ss-map-expand" aria-label={expanded?"Shrink minimap":"Expand minimap"} aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?<Minimize2/>:<Maximize2/>}</GameButton>
+    <GameButton data-sfx={expanded?"close":"open"} className="ss-map-expand" aria-label={expanded?"Shrink minimap":"Expand minimap"} aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?<Minimize2/>:<Maximize2/>}</GameButton>
   </GamePanel>;
 }
 
@@ -56,6 +58,14 @@ export function Playground() {
   const [stress,setStress]=useState(false);
   const [dockOpen,setDockOpen]=useState(false);
   const [reduceMotion,setReduceMotion]=useState(false);
+  const [audio] = useState(()=>new UiSoundEngine());
+  const [soundEnabled,setSoundEnabled]=useState(false);
+  const [soundVolume,setSoundVolume]=useState<number>(SOUND_LIMITS.defaultVolume);
+  useEffect(()=>{
+    const onVisibility=()=>{if(document.hidden)audio.silence();};
+    document.addEventListener("visibilitychange",onVisibility);
+    return ()=>{document.removeEventListener("visibilitychange",onVisibility);audio.dispose();};
+  },[audio]);
   const { pane, displayedPane, setPane, sheetRef, fallbackRef } = usePreviewSheet<Pane>("build");
   const dockRef = useRef<HTMLDivElement>(null);
   const [mode,setMode]=useState<string | null>(null);
@@ -91,14 +101,28 @@ export function Playground() {
     if(entry.kind==="building"){setMode("Place "+entry.name);setPane(null);setFeedback("Choose a preview placement.");}
     else{setQueue(q=>[...q,{id:nextId,name:entry.name,art:entry.art,progress:0}]);setNextId(i=>i+1);setFeedback(entry.name+" added to preview queue.");}
   };
-  return <main className="ss-lab" data-motion={reduceMotion?"off":"auto"} style={motionVariables(MOTION_TOKENS)}>
+  return <main className="ss-lab" data-motion={reduceMotion?"off":"auto"} style={motionVariables(MOTION_TOKENS)} onClickCapture={event=>{
+    const target=event.target;
+    const button=target instanceof Element ? target.closest<HTMLButtonElement>("button") : null;
+    if(!button || button.disabled)return;
+    const cue=button.dataset.sfx;
+    if(cue!=="silent")void audio.play(isUiSound(cue)?cue:"click");
+  }}>
     <header className="ss-lab-toolbar">
       <div><strong>SEA SIEGE / UI LAB</strong><p>Offline concept • simulated data only</p></div>
       <label>Viewport<select value={viewport} onChange={e=>setViewport(e.target.value)}>{viewports.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
-      <label>Selection<select ref={fallbackRef} value={selection} onChange={e=>select(e.target.value as Selection)}>{Object.entries(labels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      <label>Selection<select ref={fallbackRef} value={selection} onChange={e=>{void audio.play("select");select(e.target.value as Selection);}}>{Object.entries(labels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       <label className="ss-stress"><input type="checkbox" checked={stress} onChange={e=>setStress(e.target.checked)}/> Stress catalog (+70)</label>
       <label className="ss-stress"><input type="checkbox" checked={reduceMotion} onChange={e=>setReduceMotion(e.target.checked)}/> Reduce motion</label>
-      <GameButton onClick={()=>{select("none");setStress(false);setExpanded(false);setQueue([{id:1,name:"Scout",art:"scout",progress:64}]);setNextId(2);}}>Reset</GameButton>
+      <label className="ss-stress"><input type="checkbox" disabled={!supportsUiAudio()} checked={soundEnabled} onChange={e=>{
+        const enabled=e.target.checked;setSoundEnabled(enabled);audio.setEnabled(enabled);
+        if(enabled)void audio.play("click");
+      }}/> UI sounds</label>
+      <label className="ss-volume">Volume <input type="range" min={0} max={100} value={Math.round(soundVolume*100)} onChange={e=>{
+        const value=Number(e.target.value)/100;setSoundVolume(value);audio.setVolume(value);
+      }} aria-label="UI sound volume"/><output>{Math.round(soundVolume*100)}%</output></label>
+      <GameButton data-sfx="silent" disabled={!soundEnabled} onClick={()=>void audio.play("order")}>Test sound</GameButton>
+      <GameButton data-sfx="cancel" onClick={()=>{select("none");setStress(false);setExpanded(false);setQueue([{id:1,name:"Scout",art:"scout",progress:64}]);setNextId(2);}}>Reset</GameButton>
     </header>
     <div className="ss-preview-scroll">
       <div className="ss-frame" style={{width:frame.width ?? "100%",height:frame.height ?? "max(320px, calc(100dvh - 108px))"}}>
@@ -108,13 +132,13 @@ export function Playground() {
             <div className="ss-brand"><Anchor/><strong>SEA SIEGE</strong></div>
             <div className="ss-resources">{wallet.map(r=><ResourceCounter key={r.kind} {...r}/>)}</div>
             <div className="ss-top-actions"><span className="ss-preview-status">PREVIEW</span><span className="ss-clock"><Clock size={16}/>09:42</span>
-              <Dialog><DialogTrigger asChild><GameButton aria-label="Preview menu"><Menu/><span className="ss-menu-label">Menu</span></GameButton></DialogTrigger>
+              <Dialog><DialogTrigger asChild><GameButton data-sfx="open" aria-label="Preview menu"><Menu/><span className="ss-menu-label">Menu</span></GameButton></DialogTrigger>
                 <DialogContent className={reduceMotion?"ss-preview-dialog ss-dialog-reduced":"ss-preview-dialog"} style={motionVariables(MOTION_TOKENS)}><DialogTitle>UI preview menu</DialogTitle><DialogDescription>This playground has no live match or settings persistence. Layout and interactions are demonstration-only.</DialogDescription><Settings aria-hidden="true"/></DialogContent>
               </Dialog>
             </div>
           </GamePanel>
           <Minimap expanded={expanded} setExpanded={setExpanded}/>
-          <div className="ss-mode" data-active={!!mode} role="status">{mode?<><strong>{mode}</strong><span>Tap or click the battlefield</span><GameButton onClick={cancel}>Cancel</GameButton></>:feedback}</div>
+          <div className="ss-mode" data-active={!!mode} role="status">{mode?<><strong>{mode}</strong><span>Tap or click the battlefield</span><GameButton data-sfx="cancel" onClick={cancel}>Cancel</GameButton></>:feedback}</div>
           <GamePanel className="ss-dock" aria-label="Contextual command dock">
             <div className="ss-selection" key={selection}>
               {selection!=="none" && <div className="ss-portrait"><EntityArt kind={selection==="shipyard"?"shipyard":selection==="fleet"?"gunboat":"scout"}/></div>}
@@ -124,19 +148,19 @@ export function Playground() {
             </div>
             <div ref={dockRef} className="ss-command-list" data-open={dockOpen} id="ss-preview-commands">
               {capabilities[selection].map(c=><CommandButton key={c.id} command={c} active={mode===c.label || pane===c.id} onClick={()=>command(c)}/>)}
-              {selection!=="none" && <GameButton className="ss-command" onClick={()=>{setPane("build");setMode(null);setExpanded(false);}}>Build</GameButton>}
+              {selection!=="none" && <GameButton data-sfx="open" className="ss-command" onClick={()=>{setPane("build");setMode(null);setExpanded(false);}}>Build</GameButton>}
             </div>
-            <GameButton className="ss-dock-toggle" aria-controls="ss-preview-commands" aria-expanded={dockOpen} onClick={event=>{
+            <GameButton data-sfx={dockOpen?"close":"open"} className="ss-dock-toggle" aria-controls="ss-preview-commands" aria-expanded={dockOpen} onClick={event=>{
               if (dockOpen && dockRef.current?.contains(document.activeElement)) event.currentTarget.focus();
               setDockOpen(v=>!v);
             }}>Commands {dockOpen?<ChevronDown/>:<ChevronUp/>}</GameButton>
           </GamePanel>
           <GamePanel ref={sheetRef} className="ss-sheet" data-open={pane!==null} inert={pane===null} aria-hidden={pane===null} aria-label={displayedPane==="build"?"Construction catalog":"Selection panel"}>
-            <SectionTitle action={<GameButton aria-label="Close panel" onClick={()=>setPane(null)}><X/></GameButton>}>{displayedPane==="build"?"Construction":labels[selection]}</SectionTitle>
+            <SectionTitle action={<GameButton data-sfx="close" aria-label="Close panel" onClick={()=>setPane(null)}><X/></GameButton>}>{displayedPane==="build"?"Construction":labels[selection]}</SectionTitle>
             {selection==="shipyard" && <div className="ss-categories">{(["production","details","build"] as const).map(p=><GameButton key={p} aria-pressed={displayedPane===p} onClick={()=>setPane(p)}>{p}</GameButton>)}</div>}
             <div className="ss-sheet-scroll" key={displayedPane}>
               {displayedPane==="details"?<><Meter label="Hull 820 / 820" value={820} max={820}/><p>Operational • production facility</p><p className="ss-muted">Illustrative details, not a server snapshot.</p></>:<Catalog entries={entries} kind={displayedPane==="build"?"building":"ship"} onPick={pick}/>}
-              {displayedPane==="production" && <div className="ss-queue"><h3>Production queue · {queue.length}</h3>{queue.length===0&&<p className="ss-muted">Queue empty</p>}{queue.map(q=><div className="ss-queue-row" data-active={q.progress>0} key={q.id}><EntityArt kind={q.art}/><div><strong>{q.name}</strong><Meter label={q.progress?`In progress · ${q.progress}%`:"Queued"} value={q.progress} max={100} tone="progress"/></div><GameButton aria-label={"Cancel "+q.name+" preview production"} onClick={()=>setQueue(items=>items.filter(item=>item.id!==q.id))}><X/></GameButton></div>)}</div>}
+              {displayedPane==="production" && <div className="ss-queue"><h3>Production queue · {queue.length}</h3>{queue.length===0&&<p className="ss-muted">Queue empty</p>}{queue.map(q=><div className="ss-queue-row" data-active={q.progress>0} key={q.id}><EntityArt kind={q.art}/><div><strong>{q.name}</strong><Meter label={q.progress?`In progress · ${q.progress}%`:"Queued"} value={q.progress} max={100} tone="progress"/></div><GameButton data-sfx="cancel" aria-label={"Cancel "+q.name+" preview production"} onClick={()=>setQueue(items=>items.filter(item=>item.id!==q.id))}><X/></GameButton></div>)}</div>}
             </div>
           </GamePanel>
         </div>
