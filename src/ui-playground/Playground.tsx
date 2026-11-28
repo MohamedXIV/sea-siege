@@ -29,7 +29,7 @@ function Catalog({ entries, kind, onPick }: { entries: readonly CatalogEntry[]; 
   return <div className="ss-catalog">
     <label className="ss-search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder={"Search "+kind+"s"} aria-label={"Search "+kind+"s"}/></label>
     <div className="ss-categories" aria-label="Catalog categories">{available.map(c=><GameButton key={c} aria-pressed={category===c} onClick={()=>setCategory(c)}>{c}</GameButton>)}</div>
-    <p className="ss-muted">{visible.length} items</p>
+    <div className="ss-catalog-count"><span>{kind==="building"?"Construction catalog":"Production catalog"}</span><strong>{visible.length} items</strong></div>
     <div className="ss-catalog-grid">{visible.map(e=><EntityCard key={e.id} entry={e} onClick={()=>onPick(e)}/>)}</div>
     {!visible.length && <p>No matching items.</p>}
   </div>;
@@ -107,11 +107,11 @@ export function Playground() {
             </div>
           </GamePanel>
           <Minimap expanded={expanded} setExpanded={setExpanded}/>
-          <div className="ss-mode" role="status">{mode?<><strong>{mode}</strong><span>Tap or click the battlefield</span><GameButton onClick={cancel}>Cancel</GameButton></>:feedback}</div>
+          <div className="ss-mode" data-active={!!mode} role="status">{mode?<><strong>{mode}</strong><span>Tap or click the battlefield</span><GameButton onClick={cancel}>Cancel</GameButton></>:feedback}</div>
           <GamePanel className="ss-dock" aria-label="Contextual command dock">
             <div className="ss-selection">
               {selection!=="none" && <div className="ss-portrait"><EntityArt kind={selection==="shipyard"?"shipyard":selection==="fleet"?"gunboat":"scout"}/></div>}
-              <div className="ss-selection-text"><strong>{labels[selection]}</strong>
+              <div className="ss-selection-text"><span className="ss-selection-kicker">Selection / {selection==="none"?"Standby":"Active"}</span><strong>{labels[selection]}</strong>
                 {selection==="scout"?<Meter label="HP 194 / 210" value={194} max={210}/>:selection==="shipyard"?<span className="ss-good">Operational</span>:<span className="ss-muted">{selection==="fleet"?"Common commands":"Tap a unit or structure"}</span>}
               </div>
             </div>
@@ -126,7 +126,7 @@ export function Playground() {
             {selection==="shipyard" && <div className="ss-categories">{(["production","details","build"] as const).map(p=><GameButton key={p} aria-pressed={pane===p} onClick={()=>setPane(p)}>{p}</GameButton>)}</div>}
             <div className="ss-sheet-scroll">
               {pane==="details"?<><Meter label="Hull 820 / 820" value={820} max={820}/><p>Operational • production facility</p><p className="ss-muted">Illustrative details, not a server snapshot.</p></>:<Catalog key={pane} entries={entries} kind={pane==="build"?"building":"ship"} onPick={pick}/>}
-              {pane==="production" && <div className="ss-queue"><h3>Production queue</h3>{queue.length===0&&<p className="ss-muted">Queue empty</p>}{queue.map(q=><div className="ss-queue-row" key={q.id}><EntityArt kind={q.art}/><div><strong>{q.name}</strong><Meter label={q.progress?"In progress":"Queued"} value={q.progress} max={100}/></div><GameButton aria-label={"Cancel "+q.name+" preview production"} onClick={()=>setQueue(items=>items.filter(item=>item.id!==q.id))}><X/></GameButton></div>)}</div>}
+              {pane==="production" && <div className="ss-queue"><h3>Production queue · {queue.length}</h3>{queue.length===0&&<p className="ss-muted">Queue empty</p>}{queue.map(q=><div className="ss-queue-row" data-active={q.progress>0} key={q.id}><EntityArt kind={q.art}/><div><strong>{q.name}</strong><Meter label={q.progress?`In progress · ${q.progress}%`:"Queued"} value={q.progress} max={100} tone="progress"/></div><GameButton aria-label={"Cancel "+q.name+" preview production"} onClick={()=>setQueue(items=>items.filter(item=>item.id!==q.id))}><X/></GameButton></div>)}</div>}
             </div>
           </GamePanel>}
         </div>

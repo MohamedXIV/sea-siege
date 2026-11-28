@@ -10,9 +10,9 @@ export function GamePanel({ children, className = "", ...props }: ComponentProps
 export function GameButton({ className = "", children, ...props }: ComponentProps<"button">) {
   return <Button type="button" variant="outline" className={"ss-button " + className} {...props}>{children}</Button>;
 }
-export function Meter({ label, value, max }: { label: string; value: number; max: number }) {
+export function Meter({ label, value, max, tone = "health" }: { label: string; value: number; max: number; tone?: "health" | "progress" }) {
   const percent = max > 0 ? Math.max(0, Math.min(100, value / max * 100)) : 0;
-  return <div className="ss-meter"><span>{label}</span><progress aria-label={label} max={100} value={percent}/></div>;
+  return <div className="ss-meter" data-tone={tone}><span>{label}</span><progress aria-label={label} max={100} value={percent}/></div>;
 }
 const commandIcons = { move: ArrowUpRight, attack: Crosshair, harvest: Pickaxe, cancel: X, build: Hammer, details: Info };
 export function CommandButton({ command, active, onClick }: { command: Command; active?: boolean; onClick: () => void }) {
@@ -21,14 +21,14 @@ export function CommandButton({ command, active, onClick }: { command: Command; 
 }
 export function EntityCard({ entry, onClick }: { entry: CatalogEntry; onClick: () => void }) {
   return <GameButton className="ss-entity-card" onClick={onClick} disabled={entry.demo}>
-    <EntityArt kind={entry.art}/><strong>{entry.name}</strong>
-    <span className="ss-cost">{Object.entries(entry.cost).map(([kind, amount]) => <span key={kind}><ResourceArt kind={kind}/><span>{amount} <span className="ss-sr-only">{kind}</span></span></span>)}</span>
-    {entry.demo && <small>Layout fixture</small>}
+    <span className="ss-art-well"><EntityArt kind={entry.art}/></span><strong>{entry.name}</strong>
+    <span className="ss-cost ss-card-cost">{Object.entries(entry.cost).map(([kind, amount]) => <span key={kind}><ResourceArt kind={kind}/><span>{amount} <span className="ss-sr-only">{kind}</span></span></span>)}</span>
+    {entry.demo && <small className="ss-fixture-label">Layout fixture</small>}
   </GameButton>;
 }
 export function ResourceCounter({ kind, value }: { kind: string; value: number }) {
-  return <div className="ss-resource" title={kind}><ResourceArt kind={kind}/><span className="ss-resource-name">{kind}</span><strong>{value.toLocaleString("en-US")}</strong><span className="ss-sr-only">{kind}</span></div>;
+  return <div className="ss-resource" title={kind}><ResourceArt kind={kind}/><div className="ss-resource-value"><span className="ss-resource-name" aria-hidden="true">{kind}</span><strong><span className="ss-sr-only">{kind}: </span>{value.toLocaleString("en-US")}</strong></div></div>;
 }
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return <div className="ss-section-title"><h2>{children}</h2>{action}</div>;
+  return <div className="ss-section-title"><div><span className="ss-kicker">Tactical console</span><h2>{children}</h2></div>{action}</div>;
 }

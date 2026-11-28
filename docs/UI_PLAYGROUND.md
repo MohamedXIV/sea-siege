@@ -20,3 +20,6 @@ Open http://localhost:5173/ui-playground.html (use Vite's printed port if differ
 
 ## Validation
 `npm run test:unit` includes catalog/selection metadata tests. For complete repo typecheck/build, generate the existing project's bindings as usual. This branch is stacked on #57, not main; keep upstream merge gates separate. Do not merge before owner visual acceptance and verification.
+
+## P1 visual polish (#61)
+The design uses original CSS metal frames, a tokenized navy/amber palette, static beveled controls and selection outlines, compact mono resource numerals, recessed entity art wells, distinct health and queue meters, and visible disabled/active states. No new dependencies, images, network calls or gameplay changes. The existing mock art and data remain placeholders. Motion timing and sound are intentionally deferred to #62/#63. Review all viewport presets, including 320px portrait, for actual contrast, hit targets, label wrapping and overflow; visual acceptance is not claimed by code review alone.
