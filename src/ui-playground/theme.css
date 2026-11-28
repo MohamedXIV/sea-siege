@@ -194,3 +194,74 @@
   .ss-minimap{width:105px}
   .ss-map-expanded{width:65cqw}
 }
+
+/* P2 motion: no layout animations, no timers gating input, no continuous effects. */
+.ss-lab .ss-button {
+  transition: border-color var(--ss-motion-hover) var(--ss-motion-ease),
+    color var(--ss-motion-hover) var(--ss-motion-ease),
+    translate var(--ss-motion-press) var(--ss-motion-ease);
+}
+.ss-selection { animation: ss-selection-in var(--ss-motion-selection) var(--ss-motion-ease) both; }
+.ss-sheet-scroll { animation: ss-content-in var(--ss-motion-selection) var(--ss-motion-ease) both; }
+.ss-queue-row { animation: ss-queue-in var(--ss-motion-queue) var(--ss-motion-ease) both; }
+.ss-target-marker { animation: ss-target-in var(--ss-motion-selection) var(--ss-motion-ease) both; }
+.ss-mode[data-active=true] { animation: ss-content-in var(--ss-motion-selection) var(--ss-motion-ease) both; }
+.ss-sheet {
+  --ss-sheet-x: 10px;
+  --ss-sheet-y: 0px;
+  opacity: 1;
+  transform: translate(0, 0);
+}
+.ss-sheet[data-open=false] {
+  display: none;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(var(--ss-sheet-x), var(--ss-sheet-y));
+}
+@supports (transition-behavior: allow-discrete) {
+  .ss-sheet {
+    transition: opacity var(--ss-motion-open) var(--ss-motion-ease),
+      transform var(--ss-motion-open) var(--ss-motion-ease),
+      display var(--ss-motion-open) allow-discrete;
+  }
+  .ss-sheet[data-open=false] {
+    transition-duration: var(--ss-motion-close);
+  }
+  @starting-style {
+    .ss-sheet[data-open=true] {
+      opacity: 0;
+      transform: translate(var(--ss-sheet-x), var(--ss-sheet-y));
+    }
+  }
+}
+@supports not (transition-behavior: allow-discrete) {
+  .ss-sheet[data-open=true] { animation: ss-sheet-in var(--ss-motion-open) var(--ss-motion-ease) both; }
+}
+@container (max-width:900px) or (max-height:500px) {
+  .ss-command-list[data-open=true] {
+    animation: ss-content-in var(--ss-motion-open) var(--ss-motion-ease) both;
+  }
+}
+@container (max-width:520px) {
+  .ss-sheet { --ss-sheet-x: 0px; --ss-sheet-y: 8px; }
+}
+.ss-preview-dialog[data-state=open] { animation: ss-dialog-in var(--ss-motion-open) var(--ss-motion-ease) both; }
+@keyframes ss-sheet-in {
+  from { opacity: 0; transform: translate(var(--ss-sheet-x),var(--ss-sheet-y)); }
+  to { opacity: 1; transform: translate(0,0); }
+}
+@keyframes ss-selection-in { from { opacity:.72; translate:0 2px; } to { opacity:1; translate:0 0; } }
+@keyframes ss-content-in { from { opacity:.7; translate:0 3px; } to { opacity:1; translate:0 0; } }
+@keyframes ss-queue-in { from { opacity:.6; translate:4px 0; } to { opacity:1; translate:0 0; } }
+@keyframes ss-target-in { from { opacity:.5; scale:1.18; } to { opacity:1; scale:1; } }
+@keyframes ss-dialog-in { from { opacity:0; } to { opacity:1; } }
+/* Instant final state, including CSS discrete display. OS preference always wins. */
+.ss-lab[data-motion=off] *, .ss-preview-dialog.ss-dialog-reduced {
+  animation: none !important;
+  transition: none !important;
+}
+.ss-lab[data-motion=off] .ss-button:active { translate: none; }
+@media (prefers-reduced-motion:reduce) {
+  .ss-preview-dialog { animation: none !important; transition: none !important; }
+  .ss-lab .ss-button:active { translate: none; }
+}

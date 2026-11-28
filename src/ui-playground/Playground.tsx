@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronUp, ChevronDown, Maximize2, Minimize2, Settings, X, Search, Anchor, Clock, Menu } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { GameButton, GamePanel, Meter, ResourceCounter, CommandButton, EntityCard, SectionTitle } from "./components";
 import { Battlefield } from "./Battlefield";
+import { usePreviewSheet } from "./usePreviewSheet";
+import { MOTION_TOKENS, motionVariables } from "./motion-tokens";
 import { EntityArt } from "./PixelArt";
 import { capabilities, categories, filterCatalog, makeCatalog, type Selection, type CatalogEntry, type Command } from "./catalog";
 
@@ -53,7 +55,9 @@ export function Playground() {
   const [selection,setSelection]=useState<Selection>("none");
   const [stress,setStress]=useState(false);
   const [dockOpen,setDockOpen]=useState(false);
-  const [pane,setPane]=useState<Pane | null>(null);
+  const [reduceMotion,setReduceMotion]=useState(false);
+  const { pane, displayedPane, setPane, sheetRef, fallbackRef } = usePreviewSheet<Pane>("build");
+  const dockRef = useRef<HTMLDivElement>(null);
   const [mode,setMode]=useState<string | null>(null);
   const [target,setTarget]=useState<{x:number;y:number}|null>(null);
   const [expanded,setExpanded]=useState(false);
@@ -70,11 +74,13 @@ export function Playground() {
   const cancel=()=>{setMode(null);setTarget(null);setFeedback("Preview command cancelled.");};
   useEffect(()=>{
     const listener=(e:KeyboardEvent)=>{
-      if(e.key==="Escape"){setMode(null);setTarget(null);setPane(null);setExpanded(false);}
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[role="dialog"][data-state="open"]')) {
+        setMode(null);setTarget(null);setPane(null);setExpanded(false);
+      }
     };
     window.addEventListener("keydown",listener);
     return ()=>window.removeEventListener("keydown",listener);
-  },[]);
+  },[setPane]);
   const command=(c:Command)=>{
     if(c.id==="build" || c.id==="production" || c.id==="details"){setPane(c.id);setMode(null);setExpanded(false);return;}
     if(c.id==="cancel"){cancel();return;}
@@ -85,12 +91,13 @@ export function Playground() {
     if(entry.kind==="building"){setMode("Place "+entry.name);setPane(null);setFeedback("Choose a preview placement.");}
     else{setQueue(q=>[...q,{id:nextId,name:entry.name,art:entry.art,progress:0}]);setNextId(i=>i+1);setFeedback(entry.name+" added to preview queue.");}
   };
-  return <main className="ss-lab">
+  return <main className="ss-lab" data-motion={reduceMotion?"off":"auto"} style={motionVariables(MOTION_TOKENS)}>
     <header className="ss-lab-toolbar">
       <div><strong>SEA SIEGE / UI LAB</strong><p>Offline concept • simulated data only</p></div>
       <label>Viewport<select value={viewport} onChange={e=>setViewport(e.target.value)}>{viewports.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
-      <label>Selection<select value={selection} onChange={e=>select(e.target.value as Selection)}>{Object.entries(labels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      <label>Selection<select ref={fallbackRef} value={selection} onChange={e=>select(e.target.value as Selection)}>{Object.entries(labels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       <label className="ss-stress"><input type="checkbox" checked={stress} onChange={e=>setStress(e.target.checked)}/> Stress catalog (+70)</label>
+      <label className="ss-stress"><input type="checkbox" checked={reduceMotion} onChange={e=>setReduceMotion(e.target.checked)}/> Reduce motion</label>
       <GameButton onClick={()=>{select("none");setStress(false);setExpanded(false);setQueue([{id:1,name:"Scout",art:"scout",progress:64}]);setNextId(2);}}>Reset</GameButton>
     </header>
     <div className="ss-preview-scroll">
@@ -102,33 +109,36 @@ export function Playground() {
             <div className="ss-resources">{wallet.map(r=><ResourceCounter key={r.kind} {...r}/>)}</div>
             <div className="ss-top-actions"><span className="ss-preview-status">PREVIEW</span><span className="ss-clock"><Clock size={16}/>09:42</span>
               <Dialog><DialogTrigger asChild><GameButton aria-label="Preview menu"><Menu/><span className="ss-menu-label">Menu</span></GameButton></DialogTrigger>
-                <DialogContent><DialogTitle>UI preview menu</DialogTitle><DialogDescription>This playground has no live match or settings persistence. Layout and interactions are demonstration-only.</DialogDescription><Settings aria-hidden="true"/></DialogContent>
+                <DialogContent className={reduceMotion?"ss-preview-dialog ss-dialog-reduced":"ss-preview-dialog"} style={motionVariables(MOTION_TOKENS)}><DialogTitle>UI preview menu</DialogTitle><DialogDescription>This playground has no live match or settings persistence. Layout and interactions are demonstration-only.</DialogDescription><Settings aria-hidden="true"/></DialogContent>
               </Dialog>
             </div>
           </GamePanel>
           <Minimap expanded={expanded} setExpanded={setExpanded}/>
           <div className="ss-mode" data-active={!!mode} role="status">{mode?<><strong>{mode}</strong><span>Tap or click the battlefield</span><GameButton onClick={cancel}>Cancel</GameButton></>:feedback}</div>
           <GamePanel className="ss-dock" aria-label="Contextual command dock">
-            <div className="ss-selection">
+            <div className="ss-selection" key={selection}>
               {selection!=="none" && <div className="ss-portrait"><EntityArt kind={selection==="shipyard"?"shipyard":selection==="fleet"?"gunboat":"scout"}/></div>}
               <div className="ss-selection-text"><span className="ss-selection-kicker">Selection / {selection==="none"?"Standby":"Active"}</span><strong>{labels[selection]}</strong>
                 {selection==="scout"?<Meter label="HP 194 / 210" value={194} max={210}/>:selection==="shipyard"?<span className="ss-good">Operational</span>:<span className="ss-muted">{selection==="fleet"?"Common commands":"Tap a unit or structure"}</span>}
               </div>
             </div>
-            <div className="ss-command-list" data-open={dockOpen}>
+            <div ref={dockRef} className="ss-command-list" data-open={dockOpen} id="ss-preview-commands">
               {capabilities[selection].map(c=><CommandButton key={c.id} command={c} active={mode===c.label || pane===c.id} onClick={()=>command(c)}/>)}
               {selection!=="none" && <GameButton className="ss-command" onClick={()=>{setPane("build");setMode(null);setExpanded(false);}}>Build</GameButton>}
             </div>
-            <GameButton className="ss-dock-toggle" aria-expanded={dockOpen} onClick={()=>setDockOpen(v=>!v)}>Commands {dockOpen?<ChevronDown/>:<ChevronUp/>}</GameButton>
+            <GameButton className="ss-dock-toggle" aria-controls="ss-preview-commands" aria-expanded={dockOpen} onClick={event=>{
+              if (dockOpen && dockRef.current?.contains(document.activeElement)) event.currentTarget.focus();
+              setDockOpen(v=>!v);
+            }}>Commands {dockOpen?<ChevronDown/>:<ChevronUp/>}</GameButton>
           </GamePanel>
-          {pane && <GamePanel className="ss-sheet" aria-label={pane==="build"?"Construction catalog":"Selection panel"}>
-            <SectionTitle action={<GameButton aria-label="Close panel" onClick={()=>setPane(null)}><X/></GameButton>}>{pane==="build"?"Construction":labels[selection]}</SectionTitle>
-            {selection==="shipyard" && <div className="ss-categories">{(["production","details","build"] as const).map(p=><GameButton key={p} aria-pressed={pane===p} onClick={()=>setPane(p)}>{p}</GameButton>)}</div>}
-            <div className="ss-sheet-scroll">
-              {pane==="details"?<><Meter label="Hull 820 / 820" value={820} max={820}/><p>Operational • production facility</p><p className="ss-muted">Illustrative details, not a server snapshot.</p></>:<Catalog key={pane} entries={entries} kind={pane==="build"?"building":"ship"} onPick={pick}/>}
-              {pane==="production" && <div className="ss-queue"><h3>Production queue · {queue.length}</h3>{queue.length===0&&<p className="ss-muted">Queue empty</p>}{queue.map(q=><div className="ss-queue-row" data-active={q.progress>0} key={q.id}><EntityArt kind={q.art}/><div><strong>{q.name}</strong><Meter label={q.progress?`In progress · ${q.progress}%`:"Queued"} value={q.progress} max={100} tone="progress"/></div><GameButton aria-label={"Cancel "+q.name+" preview production"} onClick={()=>setQueue(items=>items.filter(item=>item.id!==q.id))}><X/></GameButton></div>)}</div>}
+          <GamePanel ref={sheetRef} className="ss-sheet" data-open={pane!==null} inert={pane===null} aria-hidden={pane===null} aria-label={displayedPane==="build"?"Construction catalog":"Selection panel"}>
+            <SectionTitle action={<GameButton aria-label="Close panel" onClick={()=>setPane(null)}><X/></GameButton>}>{displayedPane==="build"?"Construction":labels[selection]}</SectionTitle>
+            {selection==="shipyard" && <div className="ss-categories">{(["production","details","build"] as const).map(p=><GameButton key={p} aria-pressed={displayedPane===p} onClick={()=>setPane(p)}>{p}</GameButton>)}</div>}
+            <div className="ss-sheet-scroll" key={displayedPane}>
+              {displayedPane==="details"?<><Meter label="Hull 820 / 820" value={820} max={820}/><p>Operational • production facility</p><p className="ss-muted">Illustrative details, not a server snapshot.</p></>:<Catalog entries={entries} kind={displayedPane==="build"?"building":"ship"} onPick={pick}/>}
+              {displayedPane==="production" && <div className="ss-queue"><h3>Production queue · {queue.length}</h3>{queue.length===0&&<p className="ss-muted">Queue empty</p>}{queue.map(q=><div className="ss-queue-row" data-active={q.progress>0} key={q.id}><EntityArt kind={q.art}/><div><strong>{q.name}</strong><Meter label={q.progress?`In progress · ${q.progress}%`:"Queued"} value={q.progress} max={100} tone="progress"/></div><GameButton aria-label={"Cancel "+q.name+" preview production"} onClick={()=>setQueue(items=>items.filter(item=>item.id!==q.id))}><X/></GameButton></div>)}</div>}
             </div>
-          </GamePanel>}
+          </GamePanel>
         </div>
       </div>
     </div>
