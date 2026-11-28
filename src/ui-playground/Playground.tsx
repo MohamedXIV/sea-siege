@@ -64,7 +64,7 @@ export function Playground() {
   const frame=viewports.find(v=>v.id===viewport) ?? viewports[0]!;
   const select=(s:Selection)=>{
     setSelection(s);setMode(null);setTarget(null);
-    setPane(s==="shipyard"?"production":null);setDockOpen(s!=="none");
+    setPane(s==="shipyard"?"production":null);setDockOpen(s!=="none");setExpanded(false);
     setFeedback(s==="none"?"Select a ship or structure.":labels[s]+" selected");
   };
   const cancel=()=>{setMode(null);setTarget(null);setFeedback("Preview command cancelled.");};
@@ -76,7 +76,7 @@ export function Playground() {
     return ()=>window.removeEventListener("keydown",listener);
   },[]);
   const command=(c:Command)=>{
-    if(c.id==="build" || c.id==="production" || c.id==="details"){setPane(c.id);setMode(null);return;}
+    if(c.id==="build" || c.id==="production" || c.id==="details"){setPane(c.id);setMode(null);setExpanded(false);return;}
     if(c.id==="cancel"){cancel();return;}
     if(c.mode){setMode(c.label);setPane(null);setTarget(null);setFeedback("Choose a target for "+c.label+".");}
   };
@@ -95,7 +95,7 @@ export function Playground() {
     </header>
     <div className="ss-preview-scroll">
       <div className="ss-frame" style={{width:frame.width ?? "100%",height:frame.height ?? "max(320px, calc(100dvh - 108px))"}}>
-        <div className="ss-hud">
+        <div className="ss-hud" data-pane={pane ?? undefined}>
           <Battlefield selection={selection} onSelect={select} mode={mode} target={target} onTarget={(x,y)=>{setTarget({x,y});setFeedback("Simulated "+mode+" target selected.");setMode(null);}}/>
           <GamePanel className="ss-topbar" aria-label="Resource overview">
             <div className="ss-brand"><Anchor/><strong>SEA SIEGE</strong></div>
@@ -117,7 +117,7 @@ export function Playground() {
             </div>
             <div className="ss-command-list" data-open={dockOpen}>
               {capabilities[selection].map(c=><CommandButton key={c.id} command={c} active={mode===c.label || pane===c.id} onClick={()=>command(c)}/>)}
-              {selection!=="none" && <GameButton className="ss-command" onClick={()=>setPane("build")}>Build</GameButton>}
+              {selection!=="none" && <GameButton className="ss-command" onClick={()=>{setPane("build");setMode(null);setExpanded(false);}}>Build</GameButton>}
             </div>
             <GameButton className="ss-dock-toggle" aria-expanded={dockOpen} onClick={()=>setDockOpen(v=>!v)}>Commands {dockOpen?<ChevronDown/>:<ChevronUp/>}</GameButton>
           </GamePanel>

@@ -52,3 +52,16 @@
 }
 @container (max-width:380px){.ss-resources{gap:1px}.ss-resource{padding:2px;gap:2px}.ss-resource strong{font-size:12px}.ss-resource-art{width:16px;height:16px}.ss-dock-toggle{font-size:11px}.ss-selection{gap:4px}}
 @media (prefers-reduced-motion:reduce){.ss-lab *{transition:none!important;animation:none!important}}
+
+/* Keep the battlefield side of a short landscape viewport legible when the sheet is open. */
+@container (max-width:900px) or (max-height:500px){
+  .ss-hud[data-pane] .ss-minimap{left:var(--ss-gap);right:auto}
+  .ss-hud[data-pane] .ss-mode{top:auto;bottom:calc(var(--ss-dock) + 2 * var(--ss-gap));max-width:43cqw}
+  .ss-hud[data-pane] .ss-dock{right:calc(min(52cqw,390px) + 2 * var(--ss-gap))}
+  .ss-hud[data-pane] .ss-command-list,.ss-hud[data-pane] .ss-dock-toggle{display:none}
+}
+@container (max-width:520px) and (min-height:501px){
+  .ss-hud[data-pane] .ss-dock{right:var(--ss-gap)}
+  .ss-hud[data-pane] .ss-mode{top:calc(var(--ss-bar) + 2 * var(--ss-gap));bottom:auto}
+  .ss-hud[data-pane] .ss-minimap{left:auto;right:var(--ss-gap)}
+}
