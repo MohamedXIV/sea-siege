@@ -9,6 +9,7 @@ import { UiSoundEngine, supportsUiAudio } from "./UiSoundEngine";
 import { isUiSound, SOUND_LIMITS } from "./sound-recipes";
 import { ComponentGallery, SoundLab } from "./ReviewGallery";
 import { ReviewChecklist } from "./ReviewChecklist";
+import { MATERIAL_PRESETS, TYPE_PRESETS, DEFAULT_APPEARANCE, appearanceVariables, normalizeWear, type MaterialPreset, type TypefacePreset } from "./appearance";
 import { EntityArt } from "./PixelArt";
 import { capabilities, categories, filterCatalog, makeCatalog, type Selection, type CatalogEntry, type Command } from "./catalog";
 
@@ -56,6 +57,9 @@ function Minimap({ expanded, setExpanded }: { expanded: boolean; setExpanded: (v
 
 export function Playground() {
   const [view,setView]=useState<"hud"|"gallery"|"audio"|"review">("hud");
+  const [material,setMaterial]=useState<MaterialPreset>(DEFAULT_APPEARANCE.material);
+  const [typeface,setTypeface]=useState<TypefacePreset>(DEFAULT_APPEARANCE.typeface);
+  const [wear,setWear]=useState<number>(DEFAULT_APPEARANCE.wear);
   const [viewport,setViewport]=useState<string>("fit");
   const [selection,setSelection]=useState<Selection>("none");
   const [stress,setStress]=useState(false);
@@ -84,7 +88,7 @@ export function Playground() {
     };
     resize();
     const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(resize):null;
-    if(preview.parentElement){const header=preview.parentElement.querySelector("header");const nav=preview.parentElement.querySelector("nav");if(header)observer?.observe(header);if(nav)observer?.observe(nav);}
+    if(preview.parentElement){const header=preview.parentElement.querySelector("header");const nav=preview.parentElement.querySelector("nav");const appearance=preview.parentElement.querySelector(".ss-appearance-controls");if(header)observer?.observe(header);if(nav)observer?.observe(nav);if(appearance)observer?.observe(appearance);}
     window.addEventListener("resize",resize);
     return()=>{observer?.disconnect();window.removeEventListener("resize",resize);};
   },[view]);
@@ -121,7 +125,7 @@ export function Playground() {
     if(entry.kind==="building"){setMode("Place "+entry.name);setPane(null);setFeedback("Choose a preview placement.");}
     else{setQueue(q=>[...q,{id:nextId,name:entry.name,art:entry.art,progress:0}]);setNextId(i=>i+1);setFeedback(entry.name+" added to preview queue.");}
   };
-  return <main className="ss-lab" data-motion={reduceMotion?"off":"auto"} style={motionVariables(MOTION_TOKENS)} onClickCapture={event=>{
+  return <main className="ss-lab" data-motion={reduceMotion?"off":"auto"} data-material={material} data-typeface={typeface} style={{...motionVariables(MOTION_TOKENS),...appearanceVariables(wear)}} onClickCapture={event=>{
     const target=event.target;
     const button=target instanceof Element ? target.closest<HTMLButtonElement>("button") : null;
     if(!button || button.disabled)return;
@@ -148,6 +152,15 @@ export function Playground() {
       {([["hud","HUD Preview"],["gallery","Component Gallery"],["audio","Sound Lab"],["review","Review checklist"]] as const).map(([id,label])=>
         <GameButton key={id} aria-pressed={view===id} onClick={()=>{setView(id);if(id!=="hud"){setPane(null);setMode(null);setExpanded(false);}}}>{label}</GameButton>)}
     </nav>
+    <details className="ss-appearance-controls">
+      <summary>Appearance · {MATERIAL_PRESETS.find(p=>p.id===material)?.label} · Wear {wear}%</summary>
+      <div className="ss-appearance-row">
+        <label>Material <select value={material} onChange={e=>setMaterial(e.target.value as MaterialPreset)}>{MATERIAL_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+        <label>Typeface <select value={typeface} onChange={e=>setTypeface(e.target.value as TypefacePreset)}>{TYPE_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+        <label>Wear <input type="range" min={0} max={100} step={5} value={wear} onChange={e=>setWear(normalizeWear(Number(e.target.value)))}/><output>{wear}%</output></label>
+        <GameButton onClick={()=>{setMaterial(DEFAULT_APPEARANCE.material);setTypeface(DEFAULT_APPEARANCE.typeface);setWear(DEFAULT_APPEARANCE.wear);}}>Reset appearance</GameButton>
+      </div>
+    </details>
     <div ref={previewRef} className="ss-preview-scroll" hidden={view!=="hud"}>
       <div className="ss-frame" style={{width:frame.width ?? "100%",height:frame.height ?? fitHeight}}>
         <div className="ss-hud" data-pane={pane ?? undefined}>
@@ -157,7 +170,7 @@ export function Playground() {
             <div className="ss-resources">{wallet.map(r=><ResourceCounter key={r.kind} {...r}/>)}</div>
             <div className="ss-top-actions"><span className="ss-preview-status">PREVIEW</span><span className="ss-clock"><Clock size={16}/>09:42</span>
               <Dialog><DialogTrigger asChild><GameButton data-sfx="open" aria-label="Preview menu"><Menu/><span className="ss-menu-label">Menu</span></GameButton></DialogTrigger>
-                <DialogContent className={reduceMotion?"ss-preview-dialog ss-dialog-reduced":"ss-preview-dialog"} style={motionVariables(MOTION_TOKENS)}><DialogTitle>UI preview menu</DialogTitle><DialogDescription>This playground has no live match or settings persistence. Layout and interactions are demonstration-only.</DialogDescription><Settings aria-hidden="true"/></DialogContent>
+                <DialogContent className={reduceMotion?"ss-preview-dialog ss-dialog-reduced":"ss-preview-dialog"} data-material={material} data-typeface={typeface} style={{...motionVariables(MOTION_TOKENS),...appearanceVariables(wear)}}><DialogTitle>UI preview menu</DialogTitle><DialogDescription>This playground has no live match or settings persistence. Layout and interactions are demonstration-only.</DialogDescription><Settings aria-hidden="true"/></DialogContent>
               </Dialog>
             </div>
           </GamePanel>

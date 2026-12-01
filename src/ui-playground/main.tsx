@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../index.css";
 import "./theme.css";
+import "./materials.css";
 import { Playground } from "./Playground";
 
 const root = document.getElementById("root");

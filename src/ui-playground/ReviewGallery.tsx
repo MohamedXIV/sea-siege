@@ -4,6 +4,7 @@ import { GameButton, GamePanel, Meter, ResourceCounter, CommandButton, EntityCar
 import { catalog, capabilities } from "./catalog";
 import { UI_SOUNDS, type UiSound } from "./sound-recipes";
 import type { UiSoundEngine } from "./UiSoundEngine";
+import { MATERIAL_PRESETS } from "./appearance";
 
 const SOUND_LABELS: Record<UiSound, readonly [string,string]> = {
   click:["Button click","Mechanical tick"], select:["Unit selection","Tactical chirp"],
@@ -42,6 +43,12 @@ export function ComponentGallery() {
   const [amount,setAmount]=useState(420);
   const [sample,setSample]=useState(0);
   return <div className="ss-gallery">
+    <GamePanel className="ss-lab-section ss-material-gallery">
+      <SectionTitle>Material & typography samples</SectionTitle>
+      <p className="ss-muted">Compare real-size material surfaces at the same wear level. Change Appearance above to apply a preset to the entire lab.</p>
+      <div className="ss-material-samples">{MATERIAL_PRESETS.map(p=><GamePanel key={p.id} data-material={p.id} className="ss-material-sample"><strong className="ss-specimen-heading">{p.label}</strong><p className="ss-muted">{p.description}</p><GameButton onClick={()=>setFeedback("ok")}>ENGAGE</GameButton><Meter label="Hull 194 / 210" value={194} max={210}/></GamePanel>)}</div>
+      <div className="ss-type-specimen"><strong className="ss-specimen-heading">SEA SIEGE / COMMAND DECK</strong><p>Salvage recovered. Shipyard operational.</p><span className="ss-specimen-numbers">IRON 420 · 09:42 · 194 / 210</span></div>
+    </GamePanel>
     <GamePanel className="ss-lab-section">
       <SectionTitle>Controls & states</SectionTitle>
       <p className="ss-muted">Hover, press, keyboard focus, selected and disabled.</p>

@@ -6,6 +6,7 @@ const checks = [
   ["tablet","Tablet","1024×768 and actual tablet orientation changes."],
   ["landscape","Mobile landscape","844×390 and 640×360: dock, side sheet, touch targets."],
   ["portrait","Mobile portrait","390×844 and 320×568: resources, scroll, accessible close controls."],
+  ["appearance","Materials & typography","Compare all 4 materials, wear at 0/35/80/100%, font presets and mobile legibility."],
   ["catalog","Expanded catalog","Stress +70: filters, long names, scroll, disabled fixtures."],
   ["motion","Motion and rapid input","Open/close/reopen, selection changes, Escape, reduced motion."],
   ["focus","Keyboard & accessibility","Tab order, visible focus, 200% zoom, no focus in hidden panels."],

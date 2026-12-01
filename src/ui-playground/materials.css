@@ -1,0 +1,96 @@
+/* Original locally hosted OFL typefaces. No CDN; scope typography to the dev lab. */
+@font-face{font-family:"SS Chakra Petch";src:url("./assets/fonts/ChakraPetch-SemiBold.ttf") format("truetype");font-style:normal;font-weight:600;font-display:swap}
+@font-face{font-family:"SS Chakra Petch";src:url("./assets/fonts/ChakraPetch-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:"SS IBM Plex Sans";src:url("./assets/fonts/IBMPlexSans-Regular.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:"SS IBM Plex Mono";src:url("./assets/fonts/IBMPlexMono-SemiBold.woff2") format("woff2");font-style:normal;font-weight:600;font-display:swap}
+:is(.ss-lab,.ss-preview-dialog){
+  --ss-title-font:"SS Chakra Petch",system-ui,sans-serif;
+  --ss-body-font:"SS IBM Plex Sans",system-ui,sans-serif;
+  --ss-number-font:"SS IBM Plex Mono",ui-monospace,monospace;
+  font-family:var(--ss-body-font);font-variant-numeric:tabular-nums;
+}
+:is(.ss-lab,.ss-preview-dialog)[data-typeface=chakra]{--ss-body-font:"SS Chakra Petch",system-ui,sans-serif}
+:is(.ss-lab,.ss-preview-dialog)[data-typeface=system]{--ss-title-font:system-ui,sans-serif;--ss-body-font:system-ui,sans-serif;--ss-number-font:ui-monospace,monospace}
+.ss-lab :is(.ss-button,.ss-brand strong,.ss-selection-text>strong,.ss-section-title h2,.ss-queue h3,.ss-specimen-heading,.ss-lab-toolbar strong){font-family:var(--ss-title-font);font-weight:700;letter-spacing:.035em}
+.ss-lab .ss-resource strong,.ss-lab .ss-clock,.ss-lab .ss-specimen-numbers{font-weight:600;font-family:var(--ss-number-font)}
+.ss-lab :is(.ss-muted,.ss-meter span,.ss-entity-card small){line-height:1.3}
+.ss-lab .ss-entity-card strong{font-weight:600}
+.ss-preview-dialog [data-slot=dialog-title]{font-family:var(--ss-title-font);font-weight:700}
+.ss-preview-dialog [data-slot=dialog-description]{font-family:var(--ss-body-font)}
+/* Material roles: defaults and per-sample overrides, all inherit wear. */
+:is(.ss-lab,.ss-preview-dialog,.ss-material-sample){
+  --ss-plate-top:#38444f;--ss-plate-mid:#242e38;--ss-plate-bottom:#18232d;
+  --ss-frame-high:#a7b4bd;--ss-frame-mid:#596e7a;--ss-frame-low:#26333e;
+  --ss-grain-strength:.05;
+  --ss-button-fill:linear-gradient(180deg,#56636d 0%,#374651 7%,#2b3944 52%,#1d2934 95%,#101a23 100%);
+  --ss-button-hover:linear-gradient(180deg,#6d7b84,#455661 12%,#344552 60%,#253440);
+  --ss-button-active:linear-gradient(180deg,#65583d,#393b3b 25%,#252e36);
+}
+:is(.ss-lab,.ss-preview-dialog,.ss-material-sample)[data-material=gunmetal]{
+  --ss-plate-top:#343d46;--ss-plate-mid:#222d36;--ss-plate-bottom:#121b23;
+  --ss-frame-high:#8395a2;--ss-frame-mid:#465865;--ss-frame-low:#1e2932;
+  --ss-grain-strength:.035;
+  --ss-button-fill:linear-gradient(180deg,#485762,#283641 10%,#1d2934 88%,#101922);
+  --ss-button-hover:linear-gradient(180deg,#60717e,#394c59 12%,#283946);
+}
+:is(.ss-lab,.ss-preview-dialog,.ss-material-sample)[data-material=brushed]{
+  --ss-plate-top:#4b5c65;--ss-plate-mid:#33414b;--ss-plate-bottom:#202c36;
+  --ss-frame-high:#d0d9dc;--ss-frame-mid:#879aa4;--ss-frame-low:#44535e;
+  --ss-grain-strength:.105;
+  --ss-button-fill:linear-gradient(180deg,#7f939e,#465b66 9%,#34454f 58%,#23333c 95%);
+  --ss-button-hover:linear-gradient(180deg,#a1b2b8,#596e79 10%,#40545e 85%);
+}
+:is(.ss-lab,.ss-preview-dialog,.ss-material-sample)[data-material=raw]{
+  --ss-plate-top:#575a5d;--ss-plate-mid:#393d40;--ss-plate-bottom:#272c30;
+  --ss-frame-high:#d1d1cb;--ss-frame-mid:#888d8d;--ss-frame-low:#454a4c;
+  --ss-grain-strength:.075;
+  --ss-button-fill:linear-gradient(180deg,#91938e,#5a6061 8%,#404749 56%,#292f33 95%);
+  --ss-button-hover:linear-gradient(180deg,#a9aaa3,#696f70 12%,#4b5355);
+}
+/* Explicit mixed role: the top instrument bar and map frame use brushed edges. */
+:is(.ss-lab,.ss-material-sample)[data-material=mixed] :is(.ss-topbar,.ss-minimap){--ss-frame-high:#c0cbd1;--ss-frame-mid:#738a97}
+:is(.ss-lab,.ss-material-sample)[data-material=mixed] .ss-art-well{--ss-frame-high:#a8aaa4;--ss-frame-mid:#747977}
+.ss-lab .ss-panel,.ss-preview-dialog{
+  isolation:isolate;
+  border:3px solid transparent;
+  border-radius:4px;
+  background:
+    radial-gradient(circle at center,#d9dee0 0 1px,#4d5961 1.5px 2px,#131b22 2.5px 3px,transparent 3.5px) 3px 3px/7px 7px no-repeat padding-box,
+    radial-gradient(circle at center,#d9dee0 0 1px,#4d5961 1.5px 2px,#131b22 2.5px 3px,transparent 3.5px) calc(100% - 3px) 3px/7px 7px no-repeat padding-box,
+    radial-gradient(circle at center,#acb7bc 0 1px,#414c55 1.5px 2px,#101820 2.5px 3px,transparent 3.5px) 3px calc(100% - 3px)/7px 7px no-repeat padding-box,
+    radial-gradient(circle at center,#acb7bc 0 1px,#414c55 1.5px 2px,#101820 2.5px 3px,transparent 3.5px) calc(100% - 3px) calc(100% - 3px)/7px 7px no-repeat padding-box,
+    linear-gradient(175deg,var(--ss-plate-top),var(--ss-plate-mid) 30%,var(--ss-plate-bottom)) padding-box,
+    linear-gradient(145deg,var(--ss-frame-high),var(--ss-frame-mid) 40%,var(--ss-frame-low) 86%,var(--ss-frame-mid)) border-box;
+  box-shadow:inset 0 0 0 1px #090e14,inset 0 2px #d7e2e328,inset 0 -2px #070d14,0 3px 0 #050b12,0 5px 10px #03091080;
+}
+.ss-lab .ss-panel::before{
+  inset:3px;width:auto;height:auto;z-index:-1;border-radius:1px;
+  background:url("./assets/steel-wear.svg") repeat;
+  opacity:calc(var(--ss-grain-strength) + var(--ss-wear,.35)*.42);
+  pointer-events:none;
+}
+.ss-lab .ss-panel::after{height:3px;width:22px;bottom:-1px;right:13px}
+.ss-lab .ss-button{border-top-color:var(--ss-frame-high);border-bottom-color:var(--ss-frame-low);box-shadow:inset 0 1px #ffffff24,inset 0 -2px #071018,0 2px #060c13}
+.ss-lab .ss-button[aria-pressed=true]{border-color:var(--ss-accent)}
+.ss-lab .ss-art-well,.ss-lab .ss-portrait{background:linear-gradient(160deg,#0c151d,#1b2832);border-color:var(--ss-frame-mid)}
+.ss-lab .ss-resource{border-right-color:var(--ss-frame-mid)}
+.ss-preview-dialog{color:#eff6fa}
+.ss-preview-dialog [data-slot=dialog-description]{color:#c1d0da}
+.ss-preview-dialog [data-slot=dialog-close]{min-width:44px;min-height:44px;top:5px;right:5px;color:#eff6fa}
+.ss-appearance-controls{background:#101c29;border-bottom:1px solid var(--ss-edge-dark);padding:4px 12px;flex:none}
+.ss-appearance-controls summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;font-family:var(--ss-title-font);font-weight:600;font-size:13px}
+.ss-appearance-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:4px 0 10px}
+.ss-appearance-row label{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;min-width:0}
+.ss-appearance-row select{min-height:44px;background:#101c29;color:#eff6fa;border:1px solid var(--ss-edge);padding:6px;max-width:100%}
+.ss-appearance-row input{width:110px;min-height:44px;accent-color:var(--ss-accent)}
+.ss-appearance-row output{font-family:var(--ss-number-font)}
+.ss-material-gallery{grid-column:1/-1}
+.ss-material-samples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+.ss-material-sample{display:grid;gap:8px;align-content:start;padding:12px}
+.ss-specimen-heading{font-size:18px;line-height:1.15}
+.ss-type-specimen{display:grid;gap:5px;padding:12px;background:#111d27;border:1px solid var(--ss-edge)}
+.ss-type-specimen p{margin:0}
+.ss-specimen-numbers{font-size:14px;overflow-wrap:anywhere}
+@container (max-width:900px) or (max-height:500px){
+  .ss-lab .ss-topbar,.ss-lab .ss-dock,.ss-lab .ss-sheet,.ss-lab .ss-minimap{border-width:2px}
+}
