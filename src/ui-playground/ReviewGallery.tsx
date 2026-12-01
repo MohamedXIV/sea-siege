@@ -4,7 +4,7 @@ import { GameButton, GamePanel, Meter, ResourceCounter, CommandButton, EntityCar
 import { catalog, capabilities } from "./catalog";
 import { UI_SOUNDS, type UiSound } from "./sound-recipes";
 import type { UiSoundEngine } from "./UiSoundEngine";
-import { MATERIAL_PRESETS } from "./appearance";
+import { MATERIAL_PRESETS, ICON_TREATMENTS } from "./appearance";
 
 const SOUND_LABELS: Record<UiSound, readonly [string,string]> = {
   click:["Button click","Mechanical tick"], select:["Unit selection","Tactical chirp"],
@@ -38,6 +38,7 @@ export function SoundLab({ audio, enabled, volume }: { audio: UiSoundEngine; ena
 export function ComponentGallery() {
   const [active,setActive]=useState(false);
   const [command,setCommand]=useState("move");
+  const [comparisonCommand,setComparisonCommand]=useState("attack");
   const [progress,setProgress]=useState(64);
   const [feedback,setFeedback]=useState<"idle"|"ok"|"error">("idle");
   const [amount,setAmount]=useState(420);
@@ -59,6 +60,14 @@ export function ComponentGallery() {
       </div>
       <div className="ss-gallery-commands">{capabilities.scout.map(c=><CommandButton key={c.id} command={c} active={command===c.id} onClick={()=>setCommand(c.id)}/>)}</div>
       <p className="ss-muted">Selected command: {command}</p>
+    </GamePanel>
+    <GamePanel className="ss-lab-section ss-material-gallery">
+      <SectionTitle>Machined command plates</SectionTitle>
+      <p className="ss-muted">Select the same command in all three finishes. Build is a disabled review fixture. Material and wear follow Appearance; icon finishes below are independent.</p>
+      <div className="ss-finish-comparison">{ICON_TREATMENTS.map(finish=><div key={finish.id} className="ss-finish-row" data-icon-treatment={finish.id}>
+        <div><strong className="ss-specimen-heading">{finish.label}</strong><p className="ss-muted">{finish.description}</p></div>
+        <div className="ss-gallery-commands">{capabilities.scout.map(c=><CommandButton key={c.id} command={c} active={comparisonCommand===c.id} onClick={()=>setComparisonCommand(c.id)}/>)}<CommandButton command={capabilities.none[0]!} disabled onClick={()=>undefined}/></div>
+      </div>)}</div>
     </GamePanel>
     <GamePanel className="ss-lab-section">
       <SectionTitle>Resources & meters</SectionTitle>

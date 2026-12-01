@@ -9,7 +9,7 @@ import { UiSoundEngine, supportsUiAudio } from "./UiSoundEngine";
 import { isUiSound, SOUND_LIMITS } from "./sound-recipes";
 import { ComponentGallery, SoundLab } from "./ReviewGallery";
 import { ReviewChecklist } from "./ReviewChecklist";
-import { MATERIAL_PRESETS, TYPE_PRESETS, DEFAULT_APPEARANCE, appearanceVariables, normalizeWear, type MaterialPreset, type TypefacePreset } from "./appearance";
+import { MATERIAL_PRESETS, TYPE_PRESETS, ICON_TREATMENTS, DEFAULT_APPEARANCE, appearanceVariables, normalizeWear, type MaterialPreset, type TypefacePreset, type IconTreatment } from "./appearance";
 import { EntityArt } from "./PixelArt";
 import { capabilities, categories, filterCatalog, makeCatalog, type Selection, type CatalogEntry, type Command } from "./catalog";
 
@@ -60,6 +60,7 @@ export function Playground() {
   const [material,setMaterial]=useState<MaterialPreset>(DEFAULT_APPEARANCE.material);
   const [typeface,setTypeface]=useState<TypefacePreset>(DEFAULT_APPEARANCE.typeface);
   const [wear,setWear]=useState<number>(DEFAULT_APPEARANCE.wear);
+  const [iconTreatment,setIconTreatment]=useState<IconTreatment>(DEFAULT_APPEARANCE.iconTreatment);
   const [viewport,setViewport]=useState<string>("fit");
   const [selection,setSelection]=useState<Selection>("none");
   const [stress,setStress]=useState(false);
@@ -125,7 +126,7 @@ export function Playground() {
     if(entry.kind==="building"){setMode("Place "+entry.name);setPane(null);setFeedback("Choose a preview placement.");}
     else{setQueue(q=>[...q,{id:nextId,name:entry.name,art:entry.art,progress:0}]);setNextId(i=>i+1);setFeedback(entry.name+" added to preview queue.");}
   };
-  return <main className="ss-lab" data-motion={reduceMotion?"off":"auto"} data-material={material} data-typeface={typeface} style={{...motionVariables(MOTION_TOKENS),...appearanceVariables(wear)}} onClickCapture={event=>{
+  return <main className="ss-lab" data-motion={reduceMotion?"off":"auto"} data-material={material} data-typeface={typeface} data-icon-treatment={iconTreatment} style={{...motionVariables(MOTION_TOKENS),...appearanceVariables(wear)}} onClickCapture={event=>{
     const target=event.target;
     const button=target instanceof Element ? target.closest<HTMLButtonElement>("button") : null;
     if(!button || button.disabled)return;
@@ -157,8 +158,9 @@ export function Playground() {
       <div className="ss-appearance-row">
         <label>Material <select value={material} onChange={e=>setMaterial(e.target.value as MaterialPreset)}>{MATERIAL_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
         <label>Typeface <select value={typeface} onChange={e=>setTypeface(e.target.value as TypefacePreset)}>{TYPE_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+        <label>Icon finish <select value={iconTreatment} onChange={e=>setIconTreatment(e.target.value as IconTreatment)}>{ICON_TREATMENTS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
         <label>Wear <input type="range" min={0} max={100} step={5} value={wear} onChange={e=>setWear(normalizeWear(Number(e.target.value)))}/><output>{wear}%</output></label>
-        <GameButton onClick={()=>{setMaterial(DEFAULT_APPEARANCE.material);setTypeface(DEFAULT_APPEARANCE.typeface);setWear(DEFAULT_APPEARANCE.wear);}}>Reset appearance</GameButton>
+        <GameButton onClick={()=>{setMaterial(DEFAULT_APPEARANCE.material);setTypeface(DEFAULT_APPEARANCE.typeface);setWear(DEFAULT_APPEARANCE.wear);setIconTreatment(DEFAULT_APPEARANCE.iconTreatment);}}>Reset appearance</GameButton>
       </div>
     </details>
     <div ref={previewRef} className="ss-preview-scroll" hidden={view!=="hud"}>
@@ -185,7 +187,7 @@ export function Playground() {
             </div>
             <div ref={dockRef} className="ss-command-list" data-open={dockOpen} id="ss-preview-commands">
               {capabilities[selection].map(c=><CommandButton key={c.id} command={c} active={mode===c.label || pane===c.id} onClick={()=>command(c)}/>)}
-              {selection!=="none" && <GameButton data-sfx="open" className="ss-command" onClick={()=>{setPane("build");setMode(null);setExpanded(false);}}>Build</GameButton>}
+              {selection!=="none" && <CommandButton command={capabilities.none[0]!} active={pane==="build"} onClick={()=>{setPane("build");setMode(null);setExpanded(false);}}/>}
             </div>
             <GameButton data-sfx={dockOpen?"close":"open"} className="ss-dock-toggle" aria-controls="ss-preview-commands" aria-expanded={dockOpen} onClick={event=>{
               if (dockOpen && dockRef.current?.contains(document.activeElement)) event.currentTarget.focus();

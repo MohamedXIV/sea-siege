@@ -15,9 +15,9 @@ export function Meter({ label, value, max, tone = "health" }: { label: string; v
   return <div className="ss-meter" data-tone={tone}><span>{label}</span><progress aria-label={label} max={100} value={percent}/></div>;
 }
 const commandIcons = { move: ArrowUpRight, attack: Crosshair, harvest: Pickaxe, cancel: X, build: Hammer, details: Info };
-export function CommandButton({ command, active, onClick }: { command: Command; active?: boolean; onClick: () => void }) {
+export function CommandButton({ command, active, disabled = false, onClick }: { command: Command; active?: boolean; disabled?: boolean; onClick: () => void }) {
   const Icon = commandIcons[command.icon];
-  return <GameButton data-sfx={command.id==="cancel"?"cancel":command.mode?"click":"open"} className={"ss-command ss-command-" + command.icon} aria-pressed={active} onClick={onClick}><Icon aria-hidden="true"/><span>{command.label}</span></GameButton>;
+  return <GameButton data-sfx={command.id==="cancel"?"cancel":command.mode?"click":"open"} className={"ss-command ss-command-" + command.icon} aria-pressed={active} disabled={disabled} onClick={onClick}><span className="ss-command-icon"><Icon aria-hidden="true"/></span><span className="ss-command-label">{command.label}</span></GameButton>;
 }
 export function EntityCard({ entry, onClick }: { entry: CatalogEntry; onClick: () => void }) {
   return <GameButton data-sfx={entry.kind==="ship"?"queue":"click"} className="ss-entity-card" onClick={onClick} disabled={entry.demo}>

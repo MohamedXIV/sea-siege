@@ -13,7 +13,13 @@ export const TYPE_PRESETS = [
   { id: "system", label: "System comparison" },
 ] as const;
 export type TypefacePreset = typeof TYPE_PRESETS[number]["id"];
-export const DEFAULT_APPEARANCE = { material: "mixed", typeface: "mixed", wear: 35 } as const;
+export const ICON_TREATMENTS = [
+  { id: "hybrid", label: "Hybrid", description: "Engraved at rest, muted industrial paint when active." },
+  { id: "engraved", label: "Engraved", description: "Recessed, unpainted metal markings." },
+  { id: "painted", label: "Painted", description: "Faded stencil paint on the steel face." },
+] as const;
+export type IconTreatment = typeof ICON_TREATMENTS[number]["id"];
+export const DEFAULT_APPEARANCE = { material: "mixed", typeface: "mixed", wear: 35, iconTreatment: "hybrid" } as const;
 export function normalizeWear(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : DEFAULT_APPEARANCE.wear;
 }
