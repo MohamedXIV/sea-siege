@@ -1,0 +1,209 @@
+/* Scoped machined-control finish. Import after materials.css.
+   Reuses the existing material gradients, wear tile, motion and touch tokens. */
+.ss-lab .ss-button:not(.ss-entity-card) {
+  position:relative;
+  isolation:isolate;
+  border-radius:3px;
+  background:var(--ss-button-fill);
+  border:1px solid var(--ss-frame-mid);
+  border-top-color:var(--ss-frame-high);
+  border-bottom-color:#0a1219;
+  box-shadow:inset 0 0 0 2px #10182080,inset 0 3px #e5edf01c,inset 0 -3px #080e15,0 2px 0 #060c13;
+  text-shadow:0 1px #0a121a;
+}
+.ss-lab .ss-button:not(.ss-entity-card)::before {
+  content:"";
+  position:absolute;
+  inset:4px;
+  border-radius:1px;
+  background:url("./assets/steel-wear.svg") repeat;
+  opacity:calc(.035 + var(--ss-wear,.35)*.22);
+  z-index:-1;
+  pointer-events:none;
+}
+@media (hover:hover) and (pointer:fine){
+  .ss-lab .ss-button:not(.ss-entity-card):hover:not(:disabled):not([aria-pressed=true]){
+    background:var(--ss-button-hover);
+    border-top-color:var(--ss-frame-high);
+    border-inline-color:var(--ss-frame-high);
+  }
+}
+.ss-lab .ss-button:not(.ss-entity-card)[aria-pressed=true] {
+  border-color:#c6aa70;
+  background:var(--ss-button-active);
+  box-shadow:inset 0 0 0 2px #0b121b, inset 0 -4px #c7a66b,0 2px #060c13;
+}
+.ss-lab .ss-button:not(.ss-entity-card):active:not(:disabled){
+  box-shadow:inset 0 2px 4px #050b12,inset 0 0 0 2px #0a111b;
+}
+.ss-lab .ss-button:not(.ss-entity-card):disabled{
+  background:linear-gradient(#303940,#202930);
+  border-color:#64717a;
+  color:#b0bcc4;
+  box-shadow:inset 0 0 0 2px #121a21;
+  text-shadow:none;
+}
+.ss-lab .ss-button:not(.ss-entity-card):disabled::before{opacity:.05}
+/* Muted matte pigments: distinguish commands without neon or glossy highlights. */
+.ss-lab .ss-command{
+  --ss-pigment:#b4c2c5;
+  min-width:var(--ss-touch);
+  gap:5px;
+}
+.ss-lab .ss-command-move{--ss-pigment:#b3c19d}
+.ss-lab .ss-command-attack{--ss-pigment:#c9a49d}
+.ss-lab .ss-command-harvest{--ss-pigment:#cdb987}
+.ss-lab .ss-command-cancel{--ss-pigment:#bea7a0}
+.ss-lab .ss-command-build{--ss-pigment:#adc4c8}
+.ss-lab .ss-command-details{--ss-pigment:#c2c8c4}
+
+/* Finish tokens are inherited independently by each gallery comparison row.
+   initial deliberately activates the var() fallback ON the command itself,
+   where the per-command pigment is defined. */
+.ss-lab,.ss-lab [data-icon-treatment=painted],.ss-lab[data-icon-treatment=painted]{
+  --ss-icon-rest:initial;
+  --ss-icon-active:initial;
+  --ss-icon-rest-opacity:.94;
+  --ss-icon-active-opacity:1;
+  --ss-icon-rest-relief:none;
+  --ss-icon-active-relief:none;
+  --ss-icon-rest-mask:url("./assets/stencil-wear.svg");
+  --ss-icon-active-mask:var(--ss-icon-rest-mask);
+  --ss-icon-socket-fill:transparent;
+  --ss-icon-socket-edge:transparent;
+  --ss-icon-socket-bottom:transparent;
+  --ss-icon-socket-shadow:none;
+}
+.ss-lab[data-icon-treatment=engraved],.ss-lab [data-icon-treatment=engraved],
+.ss-lab[data-icon-treatment=hybrid],.ss-lab [data-icon-treatment=hybrid]{
+  --ss-icon-rest:#b4bec3;
+  --ss-icon-active:#c4cdd1;
+  --ss-icon-rest-opacity:1;
+  --ss-icon-active-opacity:1;
+  --ss-icon-rest-relief:drop-shadow(0 -1px 0 #080d12) drop-shadow(0 1px 0 #dce3e54a);
+  --ss-icon-active-relief:var(--ss-icon-rest-relief);
+  --ss-icon-rest-mask:none;
+  --ss-icon-active-mask:none;
+  --ss-icon-socket-fill:linear-gradient(165deg,#172129,#303c44);
+  --ss-icon-socket-edge:#101a22;
+  --ss-icon-socket-bottom:#85939d;
+  --ss-icon-socket-shadow:inset 0 2px 3px #060d14a0;
+}
+.ss-lab[data-icon-treatment=hybrid],.ss-lab [data-icon-treatment=hybrid]{
+  --ss-icon-active:initial;
+  --ss-icon-active-relief:none;
+  --ss-icon-active-mask:url("./assets/stencil-wear.svg");
+}
+.ss-lab .ss-command-icon{
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:34px;height:34px;
+  border:1px solid var(--ss-icon-socket-edge);
+  border-bottom-color:var(--ss-icon-socket-bottom);
+  border-radius:1px;
+  background:var(--ss-icon-socket-fill);
+  box-shadow:var(--ss-icon-socket-shadow);
+}
+.ss-lab .ss-command .ss-command-icon svg{
+  width:25px;height:25px;
+  stroke-width:2.35;
+  stroke-linecap:square;
+  stroke-linejoin:miter;
+  color:var(--ss-icon-rest,var(--ss-pigment));
+  filter:var(--ss-icon-rest-relief);
+  opacity:var(--ss-icon-rest-opacity);
+  mask-image:var(--ss-icon-rest-mask);
+  mask-size:100% 100%;
+  mask-repeat:no-repeat;
+}
+.ss-lab .ss-command[aria-pressed=true] .ss-command-icon svg{
+  color:var(--ss-icon-active,var(--ss-pigment));
+  filter:var(--ss-icon-active-relief);
+  opacity:var(--ss-icon-active-opacity);
+  mask-image:var(--ss-icon-active-mask);
+}
+.ss-lab .ss-command:disabled .ss-command-icon svg{
+  color:#909ba0;
+  filter:none;
+  mask-image:none;
+  opacity:1;
+}
+.ss-lab .ss-command:disabled .ss-command-icon{background:transparent;border-color:transparent;box-shadow:none}
+
+/* Industrial printed labels: warm off-white ink, no neon, preserve live text.
+   Never texture small letters or numeric readings; readability wins. */
+.ss-lab{
+  --ss-label-ink:#e1dfd5;
+  --ss-stencil-ink:#bfc8c9;
+  --ss-label-shadow:0 1px 0 #10171d;
+}
+.ss-lab .ss-command-label{
+  min-width:0;
+  overflow-wrap:anywhere;
+  font-family:var(--ss-title-font);
+  font-weight:700;
+  letter-spacing:.075em;
+  line-height:1.15;
+  text-transform:uppercase;
+  color:var(--ss-label-ink);
+  text-shadow:var(--ss-label-shadow);
+}
+.ss-lab .ss-command:disabled .ss-command-label{color:#b0bcc4;text-shadow:none}
+.ss-lab :is(.ss-section-title h2,.ss-brand strong,.ss-selection-text>strong,.ss-queue h3,.ss-specimen-heading){
+  color:var(--ss-label-ink);
+  text-shadow:var(--ss-label-shadow);
+  text-transform:uppercase;
+  letter-spacing:.065em;
+}
+.ss-lab :is(.ss-kicker,.ss-selection-kicker,.ss-resource-name){
+  font-family:var(--ss-title-font);
+  font-weight:600;
+  letter-spacing:.085em;
+  color:var(--ss-stencil-ink);
+  text-shadow:var(--ss-label-shadow);
+}
+.ss-lab .ss-section-title .ss-kicker{
+  display:inline-block;
+  border-left:2px solid #ad9a71;
+  padding-inline-start:5px;
+  line-height:1.2;
+}
+.ss-lab .ss-section-title h2{margin-top:3px}
+.ss-lab .ss-entity-card strong{
+  color:var(--ss-label-ink);
+  letter-spacing:.035em;
+  text-shadow:var(--ss-label-shadow);
+}
+.ss-lab .ss-button:not(.ss-entity-card):not(:disabled){color:var(--ss-label-ink)}
+.ss-finish-comparison{display:grid;gap:10px}
+.ss-finish-row{
+  display:grid;
+  gap:8px;
+  grid-template-columns:minmax(0,180px) minmax(0,1fr);
+  align-items:center;
+  background:#17212a;
+  border:1px solid var(--ss-frame-mid);
+  padding:10px;
+}
+.ss-finish-row p{margin:4px 0 0}
+.ss-finish-row .ss-gallery-commands{grid-template-columns:repeat(auto-fit,minmax(min(100%,82px),1fr))}
+@container (max-width:900px) or (max-height:500px){
+  .ss-lab .ss-hud .ss-command-icon{width:24px;height:24px}
+  .ss-lab .ss-hud .ss-command .ss-command-icon svg{width:17px;height:17px}
+  .ss-lab .ss-hud .ss-command{gap:3px}
+  .ss-lab .ss-hud .ss-command-label{letter-spacing:.035em}
+}
+@container (max-width:420px){
+  .ss-lab .ss-hud .ss-command{flex-direction:column;min-height:46px;padding:4px 2px;font-size:10px}
+  .ss-lab .ss-hud .ss-command-icon{width:22px;height:22px}
+}
+@media(max-width:650px){.ss-finish-row{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.ss-lab .ss-button:not(.ss-entity-card):active{translate:none}}
+@media(forced-colors:active){
+  .ss-lab .ss-command-icon{border:1px solid ButtonText}
+  .ss-lab .ss-command .ss-command-icon svg,.ss-lab .ss-command[aria-pressed=true] .ss-command-icon svg{color:ButtonText;filter:none;mask-image:none;opacity:1}
+  .ss-lab :is(.ss-command-label,.ss-section-title h2,.ss-kicker,.ss-resource-name,.ss-selection-kicker){color:ButtonText;text-shadow:none}
+  .ss-lab .ss-command[aria-pressed=true]{outline:2px solid Highlight}
+  .ss-lab .ss-command:disabled .ss-command-icon svg{color:GrayText}
+}
