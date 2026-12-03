@@ -194,7 +194,7 @@ export function BuildingInspector({
                   );
                 })}
               </div>
-              <div className="text-[11px] text-slate-300">
+              <div className="sea-queue-summary">
                 Queue: {jobs.length} / {ECONOMY_RULES.shipyardQueueLimit}
                 {queueFull ? " · Full" : ""}
                 {iron < ECONOMY_RULES.ships.scout.cost ? " · Not enough Iron for a Scout" : ""}
@@ -215,17 +215,15 @@ export function BuildingInspector({
                       job.remainingUs === 0n ? "Awaiting clear launch water" :
                       `Building · ${progress}%`;
                     return (
-                      <li key={job.id.toString()} className="flex items-center justify-between gap-2 rounded bg-slate-800/70 p-1.5">
-                        <div className="min-w-0">
+                      <li key={job.id.toString()} className="sea-queue-row">
+                        <div className="sea-queue-info">
                           <div className="font-semibold">{index + 1}. {job.shipKind.toUpperCase()}</div>
                           <div className="text-[10px] text-slate-400">{status}</div>
                           {index === 0 && progress > 0 && progress < 100 && online && (
-                            <div className="mt-1 h-1 w-32 max-w-full rounded bg-slate-700">
-                              <div className="h-1 rounded bg-cyan-400" style={{ width: `${progress}%` }} />
-                            </div>
+                            <div className="sea-queue-progress" role="progressbar" aria-label={`${job.shipKind} production`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{width:`${progress}%`}}/></div>
                           )}
                         </div>
-                        <Button size="sm" variant="ghost" className="h-7 text-[10px] text-rose-300"
+                        <Button size="sm" variant="outline" data-command="cancel" className="h-7 text-[11px]"
                           disabled={pending}
                           onClick={() => void perform(() => spacetimeClient.cancelShipProduction(job.id))}>
                           <CircleX className="size-3" /> Cancel

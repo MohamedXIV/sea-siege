@@ -57,11 +57,11 @@ export function ShipRefitPanel({
   };
 
   return (
-    <div className="mt-2 border-t border-slate-700/70 pt-2">
+    <div className="sea-inspector-well sea-refits mt-2">
       <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-sky-300">
         Workshop Refits
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="sea-refit-grid">
         {kinds.map(kind => {
           const rule = SHIP_REFIT_RULES[kind];
           const equipped = alreadyInstalled(installedState, kind);
@@ -72,7 +72,7 @@ export function ShipRefitPanel({
             <Button key={kind} size="sm" variant="outline"
               disabled={pending !== null || equipped || !workshop || !affordable}
               onClick={() => void buy(kind)}
-              className="h-auto min-h-11 flex-col items-start gap-0.5 border-slate-700 px-2 py-1.5 text-left text-[10px]"
+              className="sea-refit-card h-auto min-h-11 flex-col items-start gap-1 px-2 py-1.5 text-left text-xs"
             >
               <span className="font-semibold">{rule.label}{equipped ? " ✓" : ""}</span>
               <span className="text-amber-300">{price}</span>
