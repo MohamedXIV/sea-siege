@@ -50,5 +50,5 @@ describe("player-facing controls settings", () => {
 it("offers real appearance choices with approved defaults and local reset", () => {
   const html=renderToStaticMarkup(createElement(AppearanceSettings,{value:DEFAULT_GAME_SETTINGS.appearance,onChange:()=>{}}));
   for(const label of ["Metal surface","Icon finish","Typeface","Surface wear","Reset appearance","Hybrid","Engraved","Painted"]) expect(html).toContain(label);
-  expect(html).toContain('value="hybrid" selected=""');
+  expect(html).toMatch(/<option\b(?=[^>]*\bvalue="hybrid")(?=[^>]*\bselected(?:=""|\s|>))[^>]*>/);
 });

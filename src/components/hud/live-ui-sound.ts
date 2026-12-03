@@ -7,7 +7,8 @@ import type { UiAudioPreferences } from "@/settings/ui-audio";
 
 const LIVE_UI_OUTCOME = "sea-siege:live-ui-outcome";
 export function reportLiveUiOutcome(matchId: bigint | null, success: boolean) {
-  if (matchId === null || spacetimeClient.getState().activeMatchId !== matchId) return;
+  const state = spacetimeClient.getState();
+  if (matchId === null || state.activeMatchId !== matchId || state.activeMatch?.phase !== "active") return;
   window.dispatchEvent(new CustomEvent(LIVE_UI_OUTCOME, { detail: { success } }));
 }
 

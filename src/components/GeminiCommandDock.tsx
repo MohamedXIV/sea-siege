@@ -25,16 +25,16 @@ const BUILD_TYPES: { kind: BuildKind; label: string }[] = [
 ];
 
 /**
- * Minimal functional version of Gemini's Construction Dock + Selection Panel.
- * The server remains authoritative; all buttons invoke real reducers.
+ * Contextual construction and selection deck; all gameplay actions retain their
+ * existing server-authoritative handlers.
  */
 export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientState; selected: HudSelection }) {
   const [buildKind, setBuildKind] = useState<BuildKind | null>(null);
   const [pane, setPane] = useState<"build" | "selection" | null>(null);
   const buildOpener = useRef<HTMLButtonElement>(null);
   const selectionOpener = useRef<HTMLButtonElement>(null);
-  const selectionKey = hudSelectionKey(selected, state);
   const ready = state.status === "connected" && state.subscriptionStatus === "applied" && !!state.myMembership && state.activeMatch?.phase === "active";
+  const selectionKey = ready ? hudSelectionKey(selected, state) : null;
   useEffect(() => { setPane(selectionKey ? "selection" : null); }, [selectionKey]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +155,7 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
         {buildKind && <Button size="sm" variant="outline" data-ui-sfx="cancel" onClick={() => { beginBuild(null); buildOpener.current?.focus(); }}>Cancel placement</Button>}
       </div>
       {buildKind && <p role="status" className="sea-placement-status text-[11px]">Placing {buildKind.replace(/_/g," ")} · choose a legal location or cancel.{preview && <> {preview.reason ?? `${preview.count} valid structures`}</>}</p>}
-      <section id="sea-build-sheet" hidden={pane !== "build"} className="sea-live-sheet" aria-label="Construction catalog">
+      <section id="sea-build-sheet" hidden={pane !== "build" || !ready} className="sea-live-sheet" aria-label="Construction catalog">
         <div className="mb-2 flex items-center justify-between text-xs">
           <span className="flex items-center gap-1.5 font-bold text-sky-300 sea-printed-label">
             <Hammer className="size-3.5" /> CONSTRUCTION DOCK
