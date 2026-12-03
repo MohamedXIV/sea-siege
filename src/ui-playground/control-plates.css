@@ -44,73 +44,138 @@
   text-shadow:none;
 }
 .ss-lab .ss-button:not(.ss-entity-card):disabled::before{opacity:.05}
+/* Muted matte pigments: distinguish commands without neon or glossy highlights. */
 .ss-lab .ss-command{
-  --ss-pigment:#a8bbc1;
+  --ss-pigment:#b4c2c5;
   min-width:var(--ss-touch);
   gap:5px;
 }
-.ss-lab .ss-command-move{--ss-pigment:#a7ba91}
-.ss-lab .ss-command-attack{--ss-pigment:#c3a09a}
-.ss-lab .ss-command-harvest{--ss-pigment:#c9b17e}
-.ss-lab .ss-command-cancel{--ss-pigment:#b69b95}
-.ss-lab .ss-command-build{--ss-pigment:#a4bac0}
-.ss-lab .ss-command-details{--ss-pigment:#bdc3c0}
-/* Set inherited treatment tokens on the lab or an independent comparison row.
-   Engraving uses a shallow dark cut and lower-edge highlight, not neon. */
-.ss-lab,.ss-lab [data-icon-treatment=hybrid],.ss-lab [data-icon-treatment=engraved],.ss-lab[data-icon-treatment=engraved]{
-  --ss-icon-rest:#b4bec3;
-  --ss-icon-active:#b4bec3;
-  --ss-icon-rest-relief:drop-shadow(0 -1px 0 #080d12) drop-shadow(0 1px 0 #dce3e54a);
-  --ss-icon-active-relief:var(--ss-icon-rest-relief);
-}
-/* The pigment is resolved on the individual command, not on the ancestor. */
-.ss-lab[data-icon-treatment=hybrid],.ss-lab [data-icon-treatment=hybrid]{
-  --ss-icon-rest:#b4bec3;
-  --ss-icon-active:initial;
-  --ss-icon-active-relief:drop-shadow(0 1px 0 #0d171e);
-}
-.ss-lab[data-icon-treatment=painted],.ss-lab [data-icon-treatment=painted]{
+.ss-lab .ss-command-move{--ss-pigment:#b3c19d}
+.ss-lab .ss-command-attack{--ss-pigment:#c9a49d}
+.ss-lab .ss-command-harvest{--ss-pigment:#cdb987}
+.ss-lab .ss-command-cancel{--ss-pigment:#bea7a0}
+.ss-lab .ss-command-build{--ss-pigment:#adc4c8}
+.ss-lab .ss-command-details{--ss-pigment:#c2c8c4}
+
+/* Finish tokens are inherited independently by each gallery comparison row.
+   initial deliberately activates the var() fallback ON the command itself,
+   where the per-command pigment is defined. */
+.ss-lab,.ss-lab [data-icon-treatment=painted],.ss-lab[data-icon-treatment=painted]{
   --ss-icon-rest:initial;
   --ss-icon-active:initial;
-  --ss-icon-rest-relief:drop-shadow(0 1px 0 #0d171e);
-  --ss-icon-active-relief:drop-shadow(0 1px 0 #0d171e);
+  --ss-icon-rest-opacity:.94;
+  --ss-icon-active-opacity:1;
+  --ss-icon-rest-relief:none;
+  --ss-icon-active-relief:none;
+  --ss-icon-rest-mask:url("./assets/stencil-wear.svg");
+  --ss-icon-active-mask:var(--ss-icon-rest-mask);
+  --ss-icon-socket-fill:transparent;
+  --ss-icon-socket-edge:transparent;
+  --ss-icon-socket-bottom:transparent;
+  --ss-icon-socket-shadow:none;
+}
+.ss-lab[data-icon-treatment=engraved],.ss-lab [data-icon-treatment=engraved],
+.ss-lab[data-icon-treatment=hybrid],.ss-lab [data-icon-treatment=hybrid]{
+  --ss-icon-rest:#b4bec3;
+  --ss-icon-active:#c4cdd1;
+  --ss-icon-rest-opacity:1;
+  --ss-icon-active-opacity:1;
+  --ss-icon-rest-relief:drop-shadow(0 -1px 0 #080d12) drop-shadow(0 1px 0 #dce3e54a);
+  --ss-icon-active-relief:var(--ss-icon-rest-relief);
+  --ss-icon-rest-mask:none;
+  --ss-icon-active-mask:none;
+  --ss-icon-socket-fill:linear-gradient(165deg,#172129,#303c44);
+  --ss-icon-socket-edge:#101a22;
+  --ss-icon-socket-bottom:#85939d;
+  --ss-icon-socket-shadow:inset 0 2px 3px #060d14a0;
+}
+.ss-lab[data-icon-treatment=hybrid],.ss-lab [data-icon-treatment=hybrid]{
+  --ss-icon-active:initial;
+  --ss-icon-active-relief:none;
+  --ss-icon-active-mask:url("./assets/stencil-wear.svg");
 }
 .ss-lab .ss-command-icon{
   display:grid;
   place-items:center;
   flex:none;
   width:34px;height:34px;
-  border:1px solid #101a22;
-  border-top-color:#0a1219;
-  border-bottom-color:#85939d;
-  border-radius:2px;
-  background:linear-gradient(165deg,#172129,#303c44);
-  box-shadow:inset 0 2px 3px #060d14a0;
+  border:1px solid var(--ss-icon-socket-edge);
+  border-bottom-color:var(--ss-icon-socket-bottom);
+  border-radius:1px;
+  background:var(--ss-icon-socket-fill);
+  box-shadow:var(--ss-icon-socket-shadow);
 }
 .ss-lab .ss-command .ss-command-icon svg{
-  width:23px;height:23px;
-  stroke-width:2;
+  width:25px;height:25px;
+  stroke-width:2.35;
+  stroke-linecap:square;
+  stroke-linejoin:miter;
   color:var(--ss-icon-rest,var(--ss-pigment));
   filter:var(--ss-icon-rest-relief);
-  opacity:1;
+  opacity:var(--ss-icon-rest-opacity);
+  mask-image:var(--ss-icon-rest-mask);
+  mask-size:100% 100%;
+  mask-repeat:no-repeat;
 }
 .ss-lab .ss-command[aria-pressed=true] .ss-command-icon svg{
   color:var(--ss-icon-active,var(--ss-pigment));
   filter:var(--ss-icon-active-relief);
+  opacity:var(--ss-icon-active-opacity);
+  mask-image:var(--ss-icon-active-mask);
 }
 .ss-lab .ss-command:disabled .ss-command-icon svg{
-  color:#859198;
-  filter:drop-shadow(0 -1px 0 #11181d);
+  color:#909ba0;
+  filter:none;
+  mask-image:none;
+  opacity:1;
 }
-.ss-lab .ss-command:disabled .ss-command-icon{background:#20292f;border-color:#56616a}
+.ss-lab .ss-command:disabled .ss-command-icon{background:transparent;border-color:transparent;box-shadow:none}
+
+/* Industrial printed labels: warm off-white ink, no neon, preserve live text.
+   Never texture small letters or numeric readings; readability wins. */
+.ss-lab{
+  --ss-label-ink:#e1dfd5;
+  --ss-stencil-ink:#bfc8c9;
+  --ss-label-shadow:0 1px 0 #10171d;
+}
 .ss-lab .ss-command-label{
   min-width:0;
   overflow-wrap:anywhere;
   font-family:var(--ss-title-font);
   font-weight:700;
-  letter-spacing:.045em;
-  line-height:1.1;
+  letter-spacing:.075em;
+  line-height:1.15;
+  text-transform:uppercase;
+  color:var(--ss-label-ink);
+  text-shadow:var(--ss-label-shadow);
 }
+.ss-lab .ss-command:disabled .ss-command-label{color:#b0bcc4;text-shadow:none}
+.ss-lab :is(.ss-section-title h2,.ss-brand strong,.ss-selection-text>strong,.ss-queue h3,.ss-specimen-heading){
+  color:var(--ss-label-ink);
+  text-shadow:var(--ss-label-shadow);
+  text-transform:uppercase;
+  letter-spacing:.065em;
+}
+.ss-lab :is(.ss-kicker,.ss-selection-kicker,.ss-resource-name){
+  font-family:var(--ss-title-font);
+  font-weight:600;
+  letter-spacing:.085em;
+  color:var(--ss-stencil-ink);
+  text-shadow:var(--ss-label-shadow);
+}
+.ss-lab .ss-section-title .ss-kicker{
+  display:inline-block;
+  border-left:2px solid #ad9a71;
+  padding-inline-start:5px;
+  line-height:1.2;
+}
+.ss-lab .ss-section-title h2{margin-top:3px}
+.ss-lab .ss-entity-card strong{
+  color:var(--ss-label-ink);
+  letter-spacing:.035em;
+  text-shadow:var(--ss-label-shadow);
+}
+.ss-lab .ss-button:not(.ss-entity-card):not(:disabled){color:var(--ss-label-ink)}
 .ss-finish-comparison{display:grid;gap:10px}
 .ss-finish-row{
   display:grid;
@@ -127,6 +192,7 @@
   .ss-lab .ss-hud .ss-command-icon{width:24px;height:24px}
   .ss-lab .ss-hud .ss-command .ss-command-icon svg{width:17px;height:17px}
   .ss-lab .ss-hud .ss-command{gap:3px}
+  .ss-lab .ss-hud .ss-command-label{letter-spacing:.035em}
 }
 @container (max-width:420px){
   .ss-lab .ss-hud .ss-command{flex-direction:column;min-height:46px;padding:4px 2px;font-size:10px}
@@ -136,7 +202,8 @@
 @media(prefers-reduced-motion:reduce){.ss-lab .ss-button:not(.ss-entity-card):active{translate:none}}
 @media(forced-colors:active){
   .ss-lab .ss-command-icon{border:1px solid ButtonText}
-  .ss-lab .ss-command .ss-command-icon svg{color:ButtonText;filter:none}
+  .ss-lab .ss-command .ss-command-icon svg,.ss-lab .ss-command[aria-pressed=true] .ss-command-icon svg{color:ButtonText;filter:none;mask-image:none;opacity:1}
+  .ss-lab :is(.ss-command-label,.ss-section-title h2,.ss-kicker,.ss-resource-name,.ss-selection-kicker){color:ButtonText;text-shadow:none}
   .ss-lab .ss-command[aria-pressed=true]{outline:2px solid Highlight}
   .ss-lab .ss-command:disabled .ss-command-icon svg{color:GrayText}
 }
