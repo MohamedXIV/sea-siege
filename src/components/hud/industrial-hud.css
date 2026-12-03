@@ -242,7 +242,7 @@
 @media(forced-colors:active){.sea-hull-meter{border:1px solid CanvasText}.sea-hull-meter>span{background:Highlight;forced-color-adjust:none}}
 
 /* Shared reading wells and a dedicated preferences console. */
-.sea-industrial .sea-settings-console{position:fixed;inset:0;margin:auto;translate:none;transform:none;width:min(850px,calc(100vw - 24px));height:min(660px,calc(100svh - 24px));max-width:none;max-height:none;display:flex;flex-direction:column;gap:10px;padding:16px;overflow:hidden;background:linear-gradient(165deg,color-mix(in srgb,var(--ss-plate-top) 40%,#101b24),#17242e 35%,#101a23) padding-box,linear-gradient(145deg,var(--ss-frame-high),var(--ss-frame-mid) 40%,var(--ss-frame-low) 86%,var(--ss-frame-mid)) border-box}
+.sea-industrial.sea-settings-console{position:fixed;inset:0;margin:auto;translate:none;transform:none;width:min(850px,calc(100vw - 24px));height:min(660px,calc(100svh - 24px));max-width:none;max-height:none;display:flex;flex-direction:column;gap:10px;padding:16px;overflow:hidden;background:linear-gradient(165deg,color-mix(in srgb,var(--ss-plate-top) 40%,#101b24),#17242e 35%,#101a23) padding-box,linear-gradient(145deg,var(--ss-frame-high),var(--ss-frame-mid) 40%,var(--ss-frame-low) 86%,var(--ss-frame-mid)) border-box}
 .sea-settings-header{flex:none;border-bottom:1px solid #78868d;padding-bottom:8px;gap:4px}
 .sea-settings-header [data-slot=dialog-title]{font-size:24px}
 .sea-settings-header [data-slot=dialog-description],.sea-settings-note{font-size:12px;color:#d0d9dc;line-height:1.45}
@@ -257,10 +257,7 @@
 .sea-settings-label,.sea-setting-row strong,.sea-setting-range>span{font:600 13px/1.25 var(--ss-title-font)}
 .sea-material-choices,.sea-icon-choices{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr))}
 .sea-industrial .sea-material-choice,.sea-industrial .sea-icon-choice{display:flex;flex-direction:column;gap:5px;min-height:60px;height:auto;white-space:normal;text-align:center;padding:6px;font-size:12px}
-.sea-material-chip{width:100%;height:18px;background:linear-gradient(155deg,#849298,#263944 55%,#18252c);border:1px solid #929fa5}
-.sea-material-choice[data-material=gunmetal] .sea-material-chip{background:linear-gradient(155deg,#46535b,#101a21)}
-.sea-material-choice[data-material=brushed] .sea-material-chip{background:repeating-linear-gradient(0deg,#778890 0 1px,#52656c 1px 3px)}
-.sea-material-choice[data-material=raw] .sea-material-chip{background:linear-gradient(155deg,#a5aaab,#4f5558)}
+.sea-material-chip{width:100%;height:18px;background:linear-gradient(155deg,var(--ss-plate-top),var(--ss-plate-mid) 55%,var(--ss-plate-bottom));border:1px solid var(--ss-frame-high)}
 .sea-icon-choice svg{width:19px;height:19px}
 .sea-setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px;border:1px solid var(--ss-frame-mid);background:#172631;min-height:44px}
 .sea-setting-row>span{display:grid;gap:4px;min-width:0}
@@ -299,9 +296,22 @@
 .sea-result-actions [data-slot=button]{min-height:44px;height:auto;white-space:normal}
 .sea-industrial :is(.sea-settings-panel,.sea-battle-sheet,.sea-result-panel,.sea-mission-panel) :is(.text-slate-400,.text-slate-500){color:#c0cbd0}
 .sea-industrial :is(.sea-settings-panel,.sea-battle-sheet,.sea-mission-panel,.sea-standings-scroll,.sea-match-list){scrollbar-width:thin;scrollbar-color:#7e8e97 #15242d}
-.sea-industrial[data-high-contrast=true] :is(.sea-settings-console,.sea-settings-panel,.sea-setting-row,.sea-keybinding-row,.sea-service-row,.sea-queue-row,.sea-result-panel,.sea-standings-scroll,.sea-command-selection,.sea-inspector-well,.sea-hud-resource,.sea-hud-count){background:#101820;color:#fff;border-color:#e1edf3}
+.sea-industrial.sea-settings-console[data-high-contrast=true],.sea-industrial[data-high-contrast=true] :is(.sea-settings-panel,.sea-setting-row,.sea-keybinding-row,.sea-service-row,.sea-queue-row,.sea-result-panel,.sea-standings-scroll,.sea-command-selection,.sea-inspector-well,.sea-hud-resource,.sea-hud-count){background:#101820;color:#fff;border-color:#e1edf3}
 .sea-industrial[data-high-contrast=true] :is(.sea-settings-panel,.sea-battle-sheet,.sea-result-panel) :is(p,small){color:#e1edf3}
 .sea-industrial[data-high-contrast=true] :is(input,select){border:1px solid #e1edf3;color:#fff;background:#101820}
-@media(max-height:520px){.sea-industrial .sea-settings-console{height:calc(100svh - 12px);width:calc(100vw - 16px);padding:8px;gap:6px}.sea-settings-body{grid-template-columns:132px minmax(0,1fr);gap:6px}.sea-settings-header [data-slot=dialog-title]{font-size:19px}.sea-settings-header [data-slot=dialog-description]{font-size:11px}.sea-settings-header{padding-bottom:4px}.sea-settings-panel{padding:8px}.sea-settings-section{gap:8px}.sea-settings-footer{padding-top:4px}.sea-result-header h1{font-size:28px}.sea-result-header>div svg{width:24px;height:24px}}
+@media(max-height:520px){.sea-industrial.sea-settings-console{height:calc(100svh - 12px);width:calc(100vw - 16px);padding:8px;gap:6px}.sea-settings-body{grid-template-columns:132px minmax(0,1fr);gap:6px}.sea-settings-header [data-slot=dialog-title]{font-size:19px}.sea-settings-header [data-slot=dialog-description]{font-size:11px}.sea-settings-header{padding-bottom:4px}.sea-settings-panel{padding:8px}.sea-settings-section{gap:8px}.sea-settings-footer{padding-top:4px}.sea-result-header h1{font-size:28px}.sea-result-header>div svg{width:24px;height:24px}}
 @media(max-width:559px){.sea-settings-body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.sea-settings-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;gap:4px}.sea-setting-row{flex-wrap:wrap}.sea-setting-row select{max-width:100%}}
 @media(prefers-reduced-motion:reduce){.sea-queue-progress>span{transition:none}}
+
+/* The original machined icon socket is shared by the live command rail. */
+.sea-command-icon{display:grid;place-items:center;flex:none;width:28px;height:28px;border:1px solid var(--ss-icon-socket-edge);border-bottom-color:var(--ss-icon-socket-bottom);background:var(--ss-icon-socket-fill);box-shadow:var(--ss-icon-socket-shadow);border-radius:1px}
+.sea-industrial [data-slot=button]:disabled .sea-command-icon,.sea-industrial[data-high-contrast=true] .sea-command-icon{background:transparent;box-shadow:none}
+.sea-industrial[data-high-contrast=true] .sea-command-icon{border-color:#e1edf3}
+.sea-industrial [data-slot=button]:disabled .sea-command-icon{border-color:transparent}
+.sea-industrial .sea-battle-feedback{max-width:min(430px,calc(100% - var(--sea-camera-width,134px) - 18px));left:0;top:0;transform:none;translate:none;width:auto;z-index:3}
+.sea-battle-feedback .sea-feedback-plate{display:flex;gap:7px;align-items:flex-start;background:#132a28;border:1px solid #8bae9b;color:#e2f0e6;padding:7px 10px;font-size:12px;box-shadow:0 2px 0 #081319}
+.sea-battle-feedback .sea-feedback-plate[data-success=false]{background:#34262b;border-color:#d99486;color:#ffe2d9}
+.sea-industrial[data-high-contrast=true] .sea-feedback-plate{background:#101820;border-color:#e1edf3;color:#fff}
+.sea-industrial.sea-settings-console[data-high-contrast=true]::before{display:none}
+@media(max-height:520px){.sea-command-icon{width:22px;height:22px}.sea-command-icon svg{width:17px;height:17px}}
+@media(forced-colors:active){.sea-command-icon{border:1px solid ButtonText;background:none;box-shadow:none}.sea-material-chip{border:1px solid ButtonText}}

@@ -17,7 +17,7 @@ export function AppearanceSettings({value,onChange}:{value:AppearancePreferences
     </div>
     <label className="sea-setting-row"><strong>Typeface</strong><select value={value.typeface} onChange={e=>update({typeface:e.target.value as AppearancePreferences["typeface"]})}>{TYPE_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
     <label className="sea-setting-range"><span>Surface wear <output>{value.wear}%</output></span><input aria-label="Surface wear" type="range" min={0} max={100} step={5} value={value.wear} onChange={e=>update({wear:normalizeWear(Number(e.target.value))})}/></label>
-    <div className="sea-hud-panel sea-appearance-preview"><div><strong>Fleet command</strong><small>PREVIEW · 1,240 IRON</small></div><span className="sea-appearance-sample" aria-hidden="true"><Hammer size={16}/> Build</span></div>
+    <div className="sea-hud-panel sea-appearance-preview"><div><strong>Fleet command</strong><small>PREVIEW · 1,240 IRON</small></div><span className="sea-appearance-sample" aria-hidden="true"><span className="sea-command-icon"><Hammer size={16}/></span> Build</span></div>
     <Button type="button" variant="outline" onClick={()=>onChange({...DEFAULT_APPEARANCE})}>Reset appearance</Button>
   </section>;
 }

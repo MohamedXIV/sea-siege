@@ -71,7 +71,6 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
     </header>
     <div className="sea-rotate-notice pointer-events-auto" role="status">Rotate your device to landscape to play Sea Siege. Settings and menu remain available.</div>
     <div className="sea-battle-field sea-hud-field">
-      <CommandFeedback/>
       {state.error&&<div className="sea-battle-connection-error pointer-events-auto" role="alert">{state.error}</div>}
       <div className="sea-battle-camera">
         <div className="sea-hud-panel sea-camera-tools pointer-events-auto" role="group" aria-label="Battlefield navigation">
@@ -89,6 +88,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
           <p>{formatKeyBinding(settings.controls.keybindings.focusHome)} — home · {formatKeyBinding(settings.controls.keybindings.focusEnemy)} — enemy · Esc / {formatKeyBinding(settings.controls.keybindings.cancelWorldAction)} — cancel.</p>
         </section>
       </div>
+      <CommandFeedback/>
       <div className="sea-battle-deck">
         <GeminiCommandDock key={match.id.toString()} state={state} selected={selected} selectionLabel={selectionLabel}
           canOrder={canOrder} orderArmed={mobileOrderArmed} onOrder={()=>window.dispatchEvent(new CustomEvent(MOBILE_ORDER_MODE_EVENT,{detail:{armed:!mobileOrderArmed&&canOrder}}))}/>

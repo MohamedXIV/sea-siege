@@ -63,7 +63,7 @@ export function GameSettingsDialog({ open, onOpenChange, returnFocusTo }: GameSe
         <nav className="sea-settings-nav" aria-label="Settings categories">
           {SECTIONS.map(({id,label,icon:Icon})=><Button type="button" key={id} variant="outline" aria-pressed={section===id} aria-controls="sea-settings-panel" data-ui-sfx="select" onClick={()=>{setSection(id);setNotice(null);setConfirmReset(false)}}><Icon aria-hidden="true"/><span>{label}</span></Button>)}
         </nav>
-        <div id="sea-settings-panel" className="sea-settings-panel" role="region" aria-label={SECTIONS.find(item=>item.id===section)?.label}>
+        <div key={section} id="sea-settings-panel" className="sea-settings-panel" role="region" aria-label={SECTIONS.find(item=>item.id===section)?.label}>
           {section==="controls"&&<section aria-label="Controls" className="sea-settings-section">
             <h2>Desktop controls</h2>
             <KeybindingEditor settings={settings} onRebind={onRebind} onResetAction={onResetAction}/>
