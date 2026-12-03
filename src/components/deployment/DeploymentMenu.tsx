@@ -22,6 +22,7 @@ export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResu
   const [confirmReset,setConfirmReset]=useState(false);
   const heading=useRef<HTMLHeadingElement>(null);
   const previousMatch=useRef(activeMatchId);
+  const currentHeadingFocus=useRef(false);
   const isHost=!!activeMatch&&!!identity&&activeMatch.host.toHexString()===identity;
   const current=activeMatch&&myMembership?activeMatch:null;
   const currentId=current?.id??null;
@@ -33,21 +34,37 @@ export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResu
       setMode(activeMatchId!==null?"current":"home");
     }
   },[activeMatchId]);
-  useEffect(()=>{if(mode!=="home")heading.current?.focus();},[mode]);
-  const changeMode=(next:DeploymentMode)=>{if(busyRef.current)return;setError("");setMode(next)};
+  useEffect(()=>{if(currentHeadingFocus.current){heading.current?.focus();currentHeadingFocus.current=false;}},[mode]);
+  const changeMode=(next:DeploymentMode)=>{if(busyRef.current||next===mode)return;currentHeadingFocus.current=true;setError("");setMode(next)};
   async function run(action:Action,job:()=>Promise<unknown>) {
     if(busyRef.current||!ready)return;
     busyRef.current=true;setBusy(action);setError("");
-    try { await job(); if(action==="host"||action==="join")setMode("current"); }
+    try { await job(); if(action==="host"||action==="join"){currentHeadingFocus.current=true;setMode("current");} }
     catch(reason){setError(reason instanceof Error?reason.message:"Could not complete this request. Try again.")}
     finally{busyRef.current=false;setBusy(null)}
+  }
+  async function createLobby() {
+    const before=state.client.getState().activeMatchId;
+    await state.createMatch(slots);
+    // Reducer completion and the authorized membership subscription can arrive
+    // separately. Do not announce or display the previous lobby as the new one.
+    const selectedNewLobby=()=>{const snapshot=state.client.getState();return snapshot.activeMatchId!==null&&snapshot.activeMatchId!==before&&snapshot.activeMatch?.phase==="lobby"&&!!snapshot.myMembership;};
+    if(selectedNewLobby())return;
+    await new Promise<void>((resolve,reject)=>{
+      let unsubscribe=()=>{};
+      let settled=false;
+      const finish=(error?:Error)=>{if(settled)return;settled=true;window.clearTimeout(timer);unsubscribe();if(error)reject(error);else resolve()};
+      const timer=window.setTimeout(()=>finish(new Error("Lobby request accepted, but the new match has not appeared. Check the match browser before retrying.")),10000);
+      unsubscribe=state.client.subscribe(()=>{if(selectedNewLobby())finish()});
+      if(settled)unsubscribe();
+    });
   }
   async function copyId(){
     if(currentId===null)return;
     try{await navigator.clipboard.writeText(currentId.toString());setCopied(currentId)}
     catch{setError("Clipboard unavailable. Select and copy the match code instead.")}
   }
-  const connection=ready?"Connected":status==="connected"&&subscriptionStatus==="error"?"Subscription failed":status==="error"?"Connection failed":status==="disconnected"?"Offline":"Connecting";
+  const connection=ready?"Connected":status==="connected"&&subscriptionStatus==="error"?"Subscription failed":status==="error"?"Connection failed":status==="disconnected"?"Offline":status==="reconnecting"?"Reconnecting":"Connecting";
   return <div className="sea-deployment" data-game-ui="true">
     <header className="sea-deployment-header">
       <div className="sea-deploy-brand"><Anchor aria-hidden="true"/><span>SEA SIEGE</span><small>FLEET COMMAND</small></div>
@@ -62,7 +79,7 @@ export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResu
         <div className="sea-mission-actions">
           {current&&<Button type="button" variant="outline" className="sea-mission-button" aria-pressed={mode==="current"} disabled={!!busy} onClick={()=>changeMode("current")}><Anchor aria-hidden="true"/><span><strong>{resumeLabel(current.phase,state.myFaction?.eliminated===true)}</strong><small>Match #{current.id.toString()} · {phaseLabel(current.phase)}</small></span><ChevronRight aria-hidden="true"/></Button>}
           <Button type="button" className="sea-mission-button" aria-pressed={mode==="home"} disabled={!!busy} onClick={()=>changeMode("home")}><Zap aria-hidden="true"/><span><strong>Quick Play</strong><small>Solo skirmish vs AI</small></span><ChevronRight aria-hidden="true"/></Button>
-          <Button type="button" variant="outline" className="sea-mission-button" aria-pressed={mode==="host"} disabled={!!busy} onClick={()=>changeMode("host")}><Crosshair aria-hidden="true"/><span><strong>Host multiplayer</strong><small>Create a private or shared match</small></span><ChevronRight aria-hidden="true"/></Button>
+          <Button type="button" variant="outline" className="sea-mission-button" aria-pressed={mode==="host"} disabled={!!busy} onClick={()=>changeMode("host")}><Crosshair aria-hidden="true"/><span><strong>Host multiplayer</strong><small>Create a lobby and invite opponents</small></span><ChevronRight aria-hidden="true"/></Button>
           <Button type="button" variant="outline" className="sea-mission-button" aria-pressed={mode==="join"} disabled={!!busy} onClick={()=>changeMode("join")}><Users aria-hidden="true"/><span><strong>Join multiplayer</strong><small>Browse lobbies or enter a code</small></span><ChevronRight aria-hidden="true"/></Button>
         </div>
       </nav>
@@ -83,7 +100,7 @@ export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResu
           {mode==="host"&&<div className="sea-host-form">
             <p>Choose the maximum number of factions. Share the lobby code with your opponents after creation.</p>
             <div className="sea-capacity-grid" role="group" aria-label="Maximum players">{LOBBY_CAPACITIES.map(n=><Button type="button" key={n} variant="outline" aria-pressed={slots===n} disabled={!!busy} onClick={()=>setSlots(n)}><strong>{n}</strong><small>{n===2?"DUEL":"PLAYERS"}</small></Button>)}</div>
-            <Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={()=>void run("host",()=>state.createMatch(slots))}><Users size={19} aria-hidden="true"/> {busy==="host"?"Creating lobby…":"Create lobby"}</Button>
+            <Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={()=>void run("host",createLobby)}><Users size={19} aria-hidden="true"/> {busy==="host"?"Creating lobby…":"Create lobby"}</Button>
             <p className="sea-note">At least two members are needed to start. The server checks membership.</p>
           </div>}
           {mode==="join"&&<MatchBrowser matches={state.matches} currentId={currentId} disabled={!ready||!!busy} join={id=>void run("join",()=>state.joinMatch(id))}/>}

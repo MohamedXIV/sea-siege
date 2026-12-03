@@ -101,3 +101,12 @@
 }
 @media(max-width:559px){.sea-deployment-body{display:grid;grid-template-columns:1fr;min-height:auto}.sea-industrial .sea-mission-panel{max-height:none}.sea-deployment-header{gap:6px}.sea-deploy-brand small{display:none}.sea-mission-nav{gap:10px}}
 @media(forced-colors:active){.sea-mission-button[aria-pressed=true]{outline:2px solid Highlight}.sea-connection-indicator i{forced-color-adjust:none}.sea-inline-error{border:2px solid CanvasText}}
+
+/* Metal is the chassis, not a flat bright reading surface. Keep controls and
+   content well differentiated even with the lighter brushed/raw presets. */
+.sea-industrial .sea-mission-panel{background:linear-gradient(155deg,color-mix(in srgb,var(--ss-plate-top) 40%,#0e1922),#17242e 38%,#101a23) padding-box,linear-gradient(145deg,var(--ss-frame-high),var(--ss-frame-mid) 40%,var(--ss-frame-low) 86%,var(--ss-frame-mid)) border-box}
+.sea-mission-content{flex:none}
+.sea-mission-nav{max-height:100%;overflow:auto;scrollbar-width:thin;align-content:safe center;padding:3px}
+.sea-industrial[data-high-contrast=true] .sea-mission-panel{background:#101820;border-color:#e1edf3}
+@media(max-height:520px) and (min-width:560px){.sea-mission-nav{align-content:start}.sea-mission-content{min-height:auto}}
+@media(max-width:559px){.sea-mission-nav{max-height:none;overflow:visible}}
