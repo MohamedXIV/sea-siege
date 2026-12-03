@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
-import { Anchor, Compass, Menu, LocateFixed, Crosshair, Plus, Minus, Settings2 } from "lucide-react";
-import {
-  FOCUS_ENEMY_EVENT, FOCUS_HOME_EVENT,
-  GEMINI_SELECTION_EVENT,
-  GEMINI_BUILD_MODE_EVENT, HUD_RESET_INTERACTION_EVENT,
-  MOBILE_ORDER_MODE_EVENT, MOBILE_ORDER_MODE_CHANGED_EVENT, MOBILE_ZOOM_EVENT,
-} from "@/game/SeaScene";
+import { Anchor, Compass, Menu, LocateFixed, Crosshair, Plus, Minus, Settings2, Map as MapIcon, Radio } from "lucide-react";
+import { FOCUS_ENEMY_EVENT, FOCUS_HOME_EVENT, GEMINI_SELECTION_EVENT, GEMINI_BUILD_MODE_EVENT,
+  HUD_RESET_INTERACTION_EVENT, MOBILE_ORDER_MODE_EVENT, MOBILE_ORDER_MODE_CHANGED_EVENT, MOBILE_ZOOM_EVENT } from "@/game/SeaScene";
 import { Button } from "@/components/ui/button";
 import { TacticalOverview } from "@/components/TacticalOverview";
 import { GeminiCommandDock } from "@/components/GeminiCommandDock";
@@ -26,177 +22,77 @@ interface MatchHudProps {
   onSettings: (opener: HTMLElement) => void;
 }
 
-/** Match overlays render real server state; Phaser remains the battlefield owner. */
+/** The canvas owns the battle. Only the actual instruments intercept world input. */
 export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
   const settings = useGameSettings();
   const [mobileOrderArmed, setMobileOrderArmed] = useState(false);
   const [buildKindActive, setBuildKindActive] = useState(false);
   const [selected, setSelected] = useState<HudSelection>(null);
+  const [mapOpen, setMapOpen] = useState(() => typeof window === "undefined" || !window.matchMedia("(max-height:520px)").matches);
+  const [helpOpen, setHelpOpen] = useState(false);
   useEffect(() => {
-    const onSelection = (event: Event) => {
-      setSelected((event as CustomEvent<HudSelection>).detail ?? null);
+    const onSelection = (event: Event) => setSelected((event as CustomEvent<HudSelection>).detail ?? null);
+    const onBuild = (event: Event) => setBuildKindActive((event as CustomEvent<{kind?:string|null}>).detail?.kind != null);
+    const onOrder = (event: Event) => setMobileOrderArmed((event as CustomEvent<{armed?:boolean}>).detail?.armed === true);
+    window.addEventListener(GEMINI_SELECTION_EVENT,onSelection);
+    window.addEventListener(GEMINI_BUILD_MODE_EVENT,onBuild);
+    window.addEventListener(MOBILE_ORDER_MODE_CHANGED_EVENT,onOrder);
+    const portrait=window.matchMedia("(orientation:portrait) and (pointer:coarse)");
+    const reset=()=>{if(portrait.matches)window.dispatchEvent(new Event(HUD_RESET_INTERACTION_EVENT))};
+    reset();portrait.addEventListener("change",reset);
+    return ()=>{
+      window.removeEventListener(GEMINI_SELECTION_EVENT,onSelection);
+      window.removeEventListener(GEMINI_BUILD_MODE_EVENT,onBuild);
+      window.removeEventListener(MOBILE_ORDER_MODE_CHANGED_EVENT,onOrder);
+      portrait.removeEventListener("change",reset);
     };
-    window.addEventListener(GEMINI_SELECTION_EVENT, onSelection);
-    return () => window.removeEventListener(GEMINI_SELECTION_EVENT, onSelection);
-  }, []);
-  useEffect(() => { setSelected(null); setMobileOrderArmed(false); setBuildKindActive(false); }, [state.activeMatchId]);
-  useEffect(() => {
-    const portrait = window.matchMedia("(orientation:portrait) and (pointer:coarse)");
-    const reset = () => { if (portrait.matches) window.dispatchEvent(new Event(HUD_RESET_INTERACTION_EVENT)); };
-    reset(); portrait.addEventListener("change", reset);
-    return () => portrait.removeEventListener("change", reset);
-  }, []);
-  useEffect(() => {
-    const onBuild = (event: Event) => {
-      setBuildKindActive((event as CustomEvent<{ kind?: string | null }>).detail?.kind != null);
-    };
-    window.addEventListener(GEMINI_BUILD_MODE_EVENT, onBuild);
-    return () => window.removeEventListener(GEMINI_BUILD_MODE_EVENT, onBuild);
-  }, []);
-  useEffect(() => {
-    const onChanged = (event: Event) => {
-      setMobileOrderArmed(
-        (event as CustomEvent<{ armed?: boolean }>).detail?.armed === true
-      );
-    };
-    window.addEventListener(MOBILE_ORDER_MODE_CHANGED_EVENT, onChanged);
-    return () => window.removeEventListener(MOBILE_ORDER_MODE_CHANGED_EVENT, onChanged);
-  }, []);
-  const match = state.activeMatch;
-  if (!match) return null;
-
-  const summary = getHudSummary(state);
-  const selectedShipIds = selected?.type === "ship" ? selected.shipIds ?? [selected.id] : [];
-  const canOrder = canArmMobileOrder(selectedShipIds, state, buildKindActive);
-  const connected = summary.connected;
-  const connectionLabel = connected ? "Live match" :
-    state.status === "error" || state.subscriptionStatus === "error" ? "Connection error" :
-    state.status === "disconnected" ? "Offline" : "Reconnecting";
-
-  return (
-    <div data-game-ui="true" data-game-hud="true" {...appearanceAttributes(settings.appearance)} data-high-contrast={settings.accessibility.highContrast} data-reduced-motion={settings.accessibility.reducedMotion} className="sea-industrial sea-hud-root pointer-events-none absolute inset-0 z-10 flex flex-col text-slate-100">
-      <header className="sea-safe-top sea-hud-header flex flex-wrap items-center justify-between gap-2 p-2 lg:gap-3 lg:p-3">
-        <div className="sea-hud-panel pointer-events-auto flex items-center gap-2 px-3 py-1.5">
-          <Anchor className="size-4 text-cyan-300" aria-hidden="true" />
-          <div>
-            <div className="sea-printed-label text-xs font-black tracking-widest">SEA SIEGE</div>
-            <div className="hidden text-[10px] text-slate-300 sm:block">
-              Match #{match.id.toString()} · Slot {state.myMembership?.slot ?? "—"}
-            </div>
-          </div>
-        </div>
-        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 lg:gap-2">
-          <MatchClock match={match} />
-          <Button size="sm" variant="outline" type="button"
-            aria-pressed={mobileOrderArmed} data-command="move" data-landscape-control="true" data-ui-sfx="select"
-            aria-label={mobileOrderArmed ? "Cancel target order" : "Order selected ships: then tap a destination or enemy"}
-            disabled={!canOrder && !mobileOrderArmed}
-            className={`sea-hud-touch-button lg:hidden ${mobileOrderArmed
-              ? "border-amber-500 bg-amber-950/95 text-amber-200"
-              : "border-sky-700 bg-slate-950/90 text-sky-200"}`}
-            onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_ORDER_MODE_EVENT, {
-              detail: { armed: !mobileOrderArmed && canOrder },
-            }))}>
-            <Crosshair className="size-4" aria-hidden="true" />
-            {mobileOrderArmed ? "Tap target" : "Order"}
-          </Button>
-          <Button size="sm" variant="outline" type="button"
-            aria-label="Zoom out" data-landscape-control="true"
-            className="sea-hud-touch-button lg:hidden border-sky-700 bg-slate-950/90 text-sky-200"
-            onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_ZOOM_EVENT, {
-              detail: { direction: "out" },
-            }))}>
-            <Minus className="size-4" aria-hidden="true" />
-          </Button>
-          <Button size="sm" variant="outline" type="button"
-            aria-label="Zoom in" data-landscape-control="true"
-            className="sea-hud-touch-button lg:hidden border-sky-700 bg-slate-950/90 text-sky-200"
-            onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_ZOOM_EVENT, {
-              detail: { direction: "in" },
-            }))}>
-            <Plus className="size-4" aria-hidden="true" />
-          </Button>
-          <div
-            role="status"
-            className={`sea-hud-panel flex items-center gap-2 px-2.5 py-2 text-[11px] font-semibold ${
-              connected
-                ? "border-emerald-700/60 bg-slate-950/85 text-emerald-300"
-                : "border-amber-700/60 bg-slate-950/85 text-amber-200"
-            }`}
-          >
-            <span className={`size-2 rounded-full ${connected ? "bg-emerald-400" : "bg-amber-400"}`} />
-            {connectionLabel}
-          </div>
-          <Button size="sm" variant="outline" type="button" data-game-settings-trigger="true"
-            aria-label="Game settings"
-            className="sea-hud-touch-button border-slate-700 bg-slate-950/90"
-            onClick={event => onSettings(event.currentTarget)}>
-            <Settings2 className="size-4" aria-hidden="true" /> <span className="hidden lg:inline">Settings</span>
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              window.dispatchEvent(new Event(HUD_RESET_INTERACTION_EVENT));
-              onMenu();
-            }}
-            aria-label="Game menu"
-            className="sea-hud-touch-button border-slate-700 bg-slate-950/90"
-          >
-            <Menu className="size-4" aria-hidden="true" /> <span className="hidden lg:inline">Menu</span>
-          </Button>
-        </div>
-      </header>
-
-      <div className="sea-hud-glance sea-safe-side px-2 pb-2 lg:px-3">
-        <HudOverview summary={summary} selectionLabel={getHudSelectionLabel(selected, state)} />
+  },[]);
+  useEffect(()=>{setSelected(null);setMobileOrderArmed(false);setBuildKindActive(false);setHelpOpen(false)},[state.activeMatchId]);
+  const match=state.activeMatch;
+  if(!match)return null;
+  const summary=getHudSummary(state);
+  const selectionLabel=getHudSelectionLabel(selected,state);
+  const selectedIds=selected?.type==="ship"?selected.shipIds??[selected.id]:[];
+  const canOrder=canArmMobileOrder(selectedIds,state,buildKindActive);
+  const connected=summary.connected;
+  const connectionLabel=connected?"Live":state.status==="error"||state.subscriptionStatus==="error"?"Connection error":state.status==="disconnected"?"Offline":"Reconnecting";
+  return <div data-game-ui="true" data-game-hud="true" {...appearanceAttributes(settings.appearance)} data-high-contrast={settings.accessibility.highContrast} data-reduced-motion={settings.accessibility.reducedMotion} className="sea-industrial sea-hud-root sea-battle-hud pointer-events-none absolute inset-0 z-10">
+    <header className="sea-battle-top">
+      <div className="sea-hud-panel sea-battle-identity pointer-events-auto">
+        <Anchor aria-hidden="true"/><div><strong>SEA SIEGE</strong><small>Match #{match.id.toString()} · Faction {state.myMembership?state.myMembership.slot+1:"—"}</small></div>
       </div>
-
-      <div className="sea-rotate-notice pointer-events-auto" role="status">Rotate your device to landscape to play Sea Siege. Settings and menu remain available.</div>
-      <div className="sea-hud-field relative flex min-h-0 flex-1 flex-col">
-        <CommandFeedback />
-        <TacticalOverview state={state} />
-
-        <div className="sea-hud-bottom mt-auto flex flex-col items-start justify-end gap-2 px-2 pb-2 lg:px-3 lg:pb-3">
-          {state.error && (
-            <p role="alert" className="pointer-events-auto max-w-sm rounded-md border border-rose-700/60 bg-slate-950/90 px-3 py-2 text-xs text-rose-200">
-              {state.error}
-            </p>
-          )}
-
-          <div className="sea-hud-panel sea-hud-command-panel pointer-events-auto w-full max-w-2xl overflow-y-auto p-2.5 lg:p-3">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-700/70 pb-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-cyan-200">
-              <span className="sea-printed-label">Command Deck</span>
-              <span className="text-slate-300"> {getHudSelectionLabel(selected, state)}</span>
-            </div>
-            <div id="sea-command-dock" role="region" aria-label="Fleet and construction commands"
-              className="block">
-              <GeminiCommandDock key={match.id.toString()} state={state} selected={selected} />
-              <div className="sea-deck-navigation mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/60 pt-2 text-[11px] text-slate-300">
-                <details className="min-w-0 flex-1"><summary className="cursor-pointer sea-printed-label">Controls</summary><div className="space-y-1">
-                  <span className="flex items-center gap-1">
-                    <Compass className="size-3 text-cyan-300" />
-                    <span className="hidden lg:inline">LMB select / drag to box-select · RMB move · RMB enemy attack</span>
-                    <span className="lg:hidden">Tap ship to select · Order then tap target · Drag sea to pan</span>
-                  </span>
-                  <div>Drag empty sea to deselect · {formatKeyBinding(settings.controls.keybindings.cancelWorldAction)}{settings.controls.keybindings.cancelWorldAction.code === "Escape" ? "" : "/Esc"}/RMB cancel build · {formatKeyBinding(settings.controls.keybindings.focusEnemy)} enemy · {formatKeyBinding(settings.controls.keybindings.focusHome)} home</div>
-                </div></details>
-                <div className="flex items-center gap-1">
-                  <Button size="sm" variant="outline" className="min-h-9 border-slate-700 text-xs"
-                    onClick={() => window.dispatchEvent(new Event(FOCUS_HOME_EVENT))}>
-                    <LocateFixed className="size-3" /> Home
-                  </Button>
-                  <Button size="sm" variant="outline" className="min-h-9 border-rose-800 text-xs text-rose-300"
-                    disabled={!state.visibleEnemies.length}
-                    onClick={() => window.dispatchEvent(new Event(FOCUS_ENEMY_EVENT))}>
-                    <LocateFixed className="size-3" /> Find Enemy
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
+      <div className="sea-battle-resources"><HudOverview summary={summary}/></div>
+      <div className="sea-hud-panel sea-battle-status pointer-events-auto">
+        <MatchClock match={match}/>
+        <span className="sea-battle-link" data-ready={connected} role="status"><Radio aria-hidden="true"/><span>{connectionLabel}</span></span>
+        <Button type="button" size="sm" variant="outline" data-game-settings-trigger="true" aria-label="Game settings" onClick={e=>onSettings(e.currentTarget)}><Settings2 aria-hidden="true"/></Button>
+        <Button type="button" size="sm" variant="outline" aria-label="Game menu" onClick={()=>{window.dispatchEvent(new Event(HUD_RESET_INTERACTION_EVENT));onMenu()}}><Menu aria-hidden="true"/></Button>
+      </div>
+    </header>
+    <div className="sea-rotate-notice pointer-events-auto" role="status">Rotate your device to landscape to play Sea Siege. Settings and menu remain available.</div>
+    <div className="sea-battle-field sea-hud-field">
+      <CommandFeedback/>
+      {state.error&&<div className="sea-battle-connection-error pointer-events-auto" role="alert">{state.error}</div>}
+      <div className="sea-battle-camera">
+        <div className="sea-hud-panel sea-camera-tools pointer-events-auto" role="group" aria-label="Battlefield navigation">
+          <Button type="button" variant="outline" size="sm" aria-label="Focus home base" title="Home base" onClick={()=>window.dispatchEvent(new Event(FOCUS_HOME_EVENT))}><LocateFixed aria-hidden="true"/></Button>
+          <Button type="button" variant="outline" size="sm" aria-label="Find enemy" title="Find enemy" disabled={!connected||!state.visibleEnemies.length} onClick={()=>window.dispatchEvent(new Event(FOCUS_ENEMY_EVENT))}><Crosshair aria-hidden="true"/></Button>
+          <Button type="button" variant="outline" size="sm" aria-label="Zoom out" onClick={()=>window.dispatchEvent(new CustomEvent(MOBILE_ZOOM_EVENT,{detail:{direction:"out"}}))}><Minus aria-hidden="true"/></Button>
+          <Button type="button" variant="outline" size="sm" aria-label="Zoom in" onClick={()=>window.dispatchEvent(new CustomEvent(MOBILE_ZOOM_EVENT,{detail:{direction:"in"}}))}><Plus aria-hidden="true"/></Button>
+          <Button type="button" variant="outline" size="sm" aria-label="Tactical minimap" aria-expanded={mapOpen} aria-controls="sea-live-minimap" aria-pressed={mapOpen} onClick={()=>setMapOpen(v=>!v)}><MapIcon aria-hidden="true"/></Button>
+          <Button type="button" variant="outline" size="sm" aria-label="Controls help" aria-expanded={helpOpen} aria-controls="sea-controls-help" aria-pressed={helpOpen} onClick={()=>setHelpOpen(v=>!v)}><Compass aria-hidden="true"/></Button>
         </div>
+        {mapOpen&&<div id="sea-live-minimap"><TacticalOverview key={match.id.toString()} state={state}/></div>}
+        {helpOpen&&<section id="sea-controls-help" className="sea-hud-panel sea-battle-help pointer-events-auto" aria-label="Controls help">
+          <strong>Field controls</strong><p>Mouse: click to select, drag to select a fleet, right-click water or enemies to issue orders.</p>
+          <p>Touch: select a ship, arm Order, then tap a target. Drag water to pan.</p>
+          <p>{formatKeyBinding(settings.controls.keybindings.focusHome)} — home · {formatKeyBinding(settings.controls.keybindings.focusEnemy)} — enemy · Esc / {formatKeyBinding(settings.controls.keybindings.cancelWorldAction)} — cancel.</p>
+        </section>}
+      </div>
+      <div className="sea-battle-deck">
+        <GeminiCommandDock key={match.id.toString()} state={state} selected={selected} selectionLabel={selectionLabel}
+          canOrder={canOrder} orderArmed={mobileOrderArmed} onOrder={()=>window.dispatchEvent(new CustomEvent(MOBILE_ORDER_MODE_EVENT,{detail:{armed:!mobileOrderArmed&&canOrder}}))}/>
       </div>
     </div>
-  );
+  </div>;
 }

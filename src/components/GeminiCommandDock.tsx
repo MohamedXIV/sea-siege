@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Hammer, Crosshair, CircleStop, Pickaxe } from "lucide-react";
+import { Hammer, Crosshair, CircleStop, Pickaxe, X, Ship, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  GEMINI_BUILD_MODE_EVENT, GEMINI_FEEDBACK_EVENT,
+  GEMINI_BUILD_MODE_EVENT,
   GEMINI_BUILD_PREVIEW_EVENT,
 } from "@/game/SeaScene";
 import { hudSelectionKey, type HudSelection } from "@/components/hud/hud-selection";
+import { buildingInfo } from "@/game/buildings/building-info";
 import { EntityArt } from "@/ui-playground/PixelArt";
 import { reportLiveUiOutcome } from "@/components/hud/live-ui-sound";
 import { spacetimeClient, type SpacetimeClientState } from "@/network/spacetime-client";
@@ -28,33 +29,31 @@ const BUILD_TYPES: { kind: BuildKind; label: string }[] = [
  * Contextual construction and selection deck; all gameplay actions retain their
  * existing server-authoritative handlers.
  */
-export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientState; selected: HudSelection }) {
+export function GeminiCommandDock({ state, selected, selectionLabel, canOrder, orderArmed, onOrder }: { state: SpacetimeClientState; selected: HudSelection; selectionLabel:string; canOrder:boolean; orderArmed:boolean; onOrder:()=>void }) {
   const [buildKind, setBuildKind] = useState<BuildKind | null>(null);
   const [pane, setPane] = useState<"build" | "selection" | null>(null);
   const buildOpener = useRef<HTMLButtonElement>(null);
   const selectionOpener = useRef<HTMLButtonElement>(null);
   const ready = state.status === "connected" && state.subscriptionStatus === "applied" && !!state.myMembership && state.activeMatch?.phase === "active";
   const selectionKey = ready ? hudSelectionKey(selected, state) : null;
-  useEffect(() => { setPane(selectionKey ? "selection" : null); }, [selectionKey]);
+  const previousSelection = useRef<string|null>(null);
+  const [category,setCategory] = useState<"all"|"expand"|"fleet"|"defense">("all");
+  useEffect(() => {
+    const previous=previousSelection.current;
+    previousSelection.current=selectionKey;
+    // Selection never steals the battlefield on touch or short windows.
+    // Desktop opens its inspector on a new selection; closing it stays closed.
+    setPane(current=>!selectionKey?(current==="selection"?null:current):previous!==selectionKey&&!window.matchMedia("(pointer:coarse), (max-height:520px)").matches&&current!=="build"?"selection":current);
+  }, [selectionKey]);
   const [pending, setPending] = useState(false);
+  const pendingRef=useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
     reason: string | null; count: number;
     x: number; y: number; endX: number; endY: number;
   } | null>(null);
 
   useEffect(() => {
-    const feedback = (event: Event) => {
-      const detail = (event as CustomEvent<{ message: string; success?: boolean }>).detail;
-      if (detail?.success) {
-        setConfirmation(detail.message);
-        setError(null);
-      } else {
-        setError(detail?.message || "Command rejected");
-        setConfirmation(null);
-      }
-    };
     const placementPreview = (event: Event) =>
       setPreview((event as CustomEvent<{
         reason: string | null; count: number;
@@ -66,11 +65,9 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
       if (kind === null) setPreview(null);
     };
     window.addEventListener(GEMINI_BUILD_MODE_EVENT, buildModeUpdate);
-    window.addEventListener(GEMINI_FEEDBACK_EVENT, feedback);
     window.addEventListener(GEMINI_BUILD_PREVIEW_EVENT, placementPreview);
     return () => {
       window.removeEventListener(GEMINI_BUILD_MODE_EVENT, buildModeUpdate);
-      window.removeEventListener(GEMINI_FEEDBACK_EVENT, feedback);
       window.removeEventListener(GEMINI_BUILD_PREVIEW_EVENT, placementPreview);
     };
   }, []);
@@ -81,19 +78,20 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
     window.dispatchEvent(new CustomEvent(GEMINI_BUILD_MODE_EVENT, { detail: { kind: null } }));
   }, [state.activeMatchId]);
 
-  useEffect(() => { setError(null); }, [selected]);
+  useEffect(() => { setError(null); }, [selectionKey]);
+  useEffect(()=>{if(!error)return;const timer=window.setTimeout(()=>setError(null),4500);return()=>window.clearTimeout(timer)},[error]);
 
   const perform = async (job: () => Promise<void>) => {
-    if (pending || !ready) return;
+    if (pendingRef.current || !ready) return;
+    pendingRef.current=true;
     const matchId = state.activeMatchId;
     setPending(true);
     setError(null);
-    setConfirmation(null);
     try { await job(); reportLiveUiOutcome(matchId, true); }
     catch (reason: unknown) {
       reportLiveUiOutcome(matchId, false);
       setError(reason instanceof Error ? reason.message : "Command rejected by server");
-    } finally { setPending(false); }
+    } finally { pendingRef.current=false;setPending(false); }
   };
 
   const beginBuild = (kind: BuildKind | null) => {
@@ -102,7 +100,6 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
     if (kind) { setPane(null); buildOpener.current?.focus(); }
     setPreview(null);
     setError(null);
-    setConfirmation(null);
     window.dispatchEvent(new CustomEvent(GEMINI_BUILD_MODE_EVENT, { detail: { kind } }));
   };
 
@@ -119,6 +116,7 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
     ? selectedAttackOrders.find(order => order.shipId === selectedShip.id)
     : undefined;
   const salvage = state.myFaction?.salvage ?? 0;
+  const catalog=BUILD_TYPES.filter(({kind})=>category==="all"||(category==="expand"&&(kind==="platform"||kind==="salvage_rig"))||(category==="fleet"&&(kind==="shipyard"||kind==="workshop"))||(category==="defense"&&kind==="cannon"));
 
   const harvestNearest = (kind: ResourceKind) => {
     if (!selectedShip) return;
@@ -148,22 +146,20 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
   };
 
   return (
-    <div className="sea-context-deck mt-2 grid gap-2">
-      <div className="sea-context-actions flex flex-wrap gap-1.5">
-        <Button ref={buildOpener} size="sm" variant="outline" data-command="build" data-ui-sfx="open" aria-expanded={pane === "build"} aria-pressed={pane === "build"} aria-controls="sea-build-sheet" disabled={!ready} onClick={() => setPane(old => old === "build" ? null : "build")}><Hammer className="size-4" aria-hidden="true"/> Build</Button>
-        <Button ref={selectionOpener} size="sm" variant="outline" data-ui-sfx="open" aria-expanded={pane === "selection" && !!selectionKey} aria-pressed={pane === "selection" && !!selectionKey} aria-controls="sea-selection-sheet" disabled={!selectionKey} onClick={() => { if (buildKind) beginBuild(null); setPane(old => old === "selection" ? null : "selection"); }}><Crosshair className="size-4" aria-hidden="true"/> {selectedBuilding?.kind === "shipyard" ? "Production" : "Selection"}</Button>
-        {buildKind && <Button size="sm" variant="outline" data-ui-sfx="cancel" onClick={() => { beginBuild(null); buildOpener.current?.focus(); }}>Cancel placement</Button>}
-      </div>
-      {buildKind && <p role="status" className="sea-placement-status text-[11px]">Placing {buildKind.replace(/_/g," ")} · choose a legal location or cancel.{preview && <> {preview.reason ?? `${preview.count} valid structures`}</>}</p>}
-      <section id="sea-build-sheet" hidden={pane !== "build" || !ready} className="sea-live-sheet" aria-label="Construction catalog">
-        <div className="mb-2 flex items-center justify-between text-xs">
+    <div className="sea-live-command-system">
+      {error&&<div role="alert" className="sea-local-command-error pointer-events-auto">{error}<Button type="button" size="sm" variant="outline" aria-label="Dismiss command error" onClick={()=>setError(null)}><X size={15}/></Button></div>}
+      {buildKind&&<div className="sea-hud-panel sea-placement-banner pointer-events-auto" role="status"><div><strong>Place {buildingInfo(buildKind).name}</strong><small>{preview?.reason??(preview?`${preview.count} valid structures`:"Choose a legal tile or drag to place a group.")}</small></div><Button type="button" variant="outline" size="sm" data-ui-sfx="cancel" onClick={()=>{beginBuild(null);buildOpener.current?.focus()}}><X aria-hidden="true"/> Cancel</Button></div>}
+      <div className="sea-live-sheets">
+      <section id="sea-build-sheet" hidden={pane !== "build" || !ready} className="sea-hud-panel sea-live-sheet sea-battle-sheet pointer-events-auto" aria-label="Construction catalog">
+        <div className="sea-sheet-heading">
           <span className="flex items-center gap-1.5 font-bold text-sky-300 sea-printed-label">
-            <Hammer className="size-3.5" /> CONSTRUCTION DOCK
+            <Hammer className="size-4" /> BUILD CATALOG
           </span>
-          <Button size="sm" variant="outline" data-ui-sfx="close" onClick={() => { setPane(null); buildOpener.current?.focus(); }}>Close</Button>
+          <Button size="sm" variant="outline" data-ui-sfx="close" onClick={() => { setPane(null); buildOpener.current?.focus(); }} aria-label="Close construction catalog"><X aria-hidden="true"/></Button>
         </div>
+        <div className="sea-catalog-filters" role="group" aria-label="Building category">{(["all","expand","fleet","defense"] as const).map(item=><Button key={item} type="button" size="sm" variant="outline" aria-pressed={category===item} onClick={()=>setCategory(item)}>{item==="all"?"All":item==="expand"?"Economy":item==="fleet"?"Fleet":"Defense"}</Button>)}</div>
         <div className="sea-live-catalog grid gap-1.5">
-          {BUILD_TYPES.map(({ kind, label }) => {
+          {catalog.map(({ kind, label }) => {
             const cost = CONSTRUCTION_RULES.definitions[kind].cost;
             return (
               <Button
@@ -174,27 +170,18 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
                 className="sea-live-entity h-auto min-h-11 flex-col items-center gap-1 border-slate-700 p-1.5 text-center text-[11px]"
               >
                 <span className="sea-art-well"><EntityArt kind={kind}/></span><span className="sea-entity-name font-semibold">{label}</span>
-                <span className="font-mono text-amber-300">{cost} Iron</span>
+                <span className="sea-card-cost">{cost} Iron</span><small className="sea-card-role">{buildingInfo(kind).role}</small>
               </Button>
             );
           })}
         </div>
-        <div className="mt-1 text-[10px] leading-relaxed text-slate-400">
-          {buildKind
-            ? "Drag to build a rectangular group (up to 64). Start/end must be legal; 2×2 buildings need aligned endpoints. Esc / right-click cancels. Green = valid, red = blocked."
-            : "Build in the map, starting with connected floating platforms. Right-click issues ship movement."}
-        </div>
-        {buildKind && preview && (
-          <p role="status" className={`mt-1 text-[10px] ${preview.reason ? "text-rose-300" : "text-emerald-300"}`}>
-            {preview.reason ?? `${preview.count} valid structures`} · ({preview.x}, {preview.y}) → ({preview.endX}, {preview.endY})
-          </p>
-        )}
+        <p className="sea-battle-note">Choose a structure, then place it on connected legal tiles. Esc or Cancel exits placement.</p>
       </section>
 
-      <section id="sea-selection-sheet" hidden={pane !== "selection" || !selectionKey} className="sea-live-sheet min-w-0" aria-label="Selected entity commands">
-        <div className="mb-2 flex items-center justify-between gap-1.5 text-xs font-bold text-sky-300 sea-printed-label">
-          <span className="flex items-center gap-1"><Crosshair className="size-3.5" aria-hidden="true"/> {selectedBuilding?.kind === "shipyard" ? "SHIPYARD PRODUCTION" : "TACTICAL COMMAND"}</span>
-          <Button size="sm" variant="outline" data-ui-sfx="close" onClick={() => { setPane(null); selectionOpener.current?.focus(); }}>Close</Button>
+      <section id="sea-selection-sheet" hidden={pane !== "selection" || !selectionKey} className="sea-hud-panel sea-live-sheet sea-battle-sheet pointer-events-auto" aria-label="Selected entity commands">
+        <div className="sea-sheet-heading sea-printed-label">
+          <span className="flex items-center gap-1"><Crosshair className="size-3.5" aria-hidden="true"/> {selectedBuilding?.kind === "shipyard" ? "SHIPYARD PRODUCTION" : selectedBuilding ? "STRUCTURE" : "FLEET COMMAND"}</span>
+          <Button size="sm" variant="outline" data-ui-sfx="close" onClick={() => { setPane(null); selectionOpener.current?.focus(); }} aria-label="Close selection panel"><X aria-hidden="true"/></Button>
         </div>
         {selectedShips.length > 1 ? (
           <div className="space-y-1.5 text-xs">
@@ -222,7 +209,7 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
           </div>
         ) : selectedShip ? (
           <div className="space-y-1.5 text-xs">
-            <div className="font-semibold text-white">{selectedShip.kind.toUpperCase()} · HP {selectedShip.hp}</div>
+            <div className="sea-selected-portrait"><span className="sea-art-well">{(["scout","gunboat","siege"] as const).includes(selectedShip.kind as "scout"|"gunboat"|"siege")?<EntityArt kind={selectedShip.kind as "scout"|"gunboat"|"siege"}/>:<Ship aria-hidden="true"/>}</span><div><strong>{selectedShip.kind.toUpperCase()}</strong><small>Hull integrity · {selectedShip.hp} HP</small></div></div>
             {selectedAttack && (
               <div className="rounded border border-rose-900/60 bg-rose-950/30 px-2 py-1 text-[11px] text-rose-200">
                 Attacking {selectedAttack.targetType} #{selectedAttack.targetId.toString()}
@@ -262,8 +249,15 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
           </p>
         )}
       </section>
-      {error && <p role="alert" className="mt-1 text-[11px] text-rose-300">{error}</p>}
-      {confirmation && <p role="status" className="mt-1 text-[11px] text-emerald-300">{confirmation}</p>}
+      </div>
+      <div className="sea-hud-panel sea-command-rail pointer-events-auto">
+        <div className="sea-command-selection" data-hud-selection="true" role="status"><Layers aria-hidden="true"/><span><strong>{selectionLabel}</strong><small>{orderArmed?"Tap a destination or enemy":buildKind?"Placement active":selectionKey?"Inspect or issue orders":"Choose a unit or build"}</small></span></div>
+        <div className="sea-command-buttons" role="group" aria-label="Fleet and construction commands">
+          <Button ref={buildOpener} type="button" variant="outline" data-command="build" data-ui-sfx={pane==="build"?"close":"open"} aria-expanded={pane==="build"&&ready} aria-pressed={pane==="build"&&ready} aria-controls="sea-build-sheet" disabled={!ready} onClick={()=>setPane(old=>old==="build"?null:"build")}><Hammer aria-hidden="true"/><span>Build</span></Button>
+          <Button ref={selectionOpener} type="button" variant="outline" data-ui-sfx={pane==="selection"?"close":"open"} aria-expanded={pane==="selection"&&!!selectionKey} aria-pressed={pane==="selection"&&!!selectionKey} aria-controls="sea-selection-sheet" disabled={!selectionKey} onClick={()=>{if(buildKind)beginBuild(null);setPane(old=>old==="selection"?null:"selection")}}><Crosshair aria-hidden="true"/><span>{selectedBuilding?.kind==="shipyard"?"Production":"Inspect"}</span></Button>
+          <Button type="button" variant="outline" className="sea-touch-order" data-command="move" data-ui-sfx="select" aria-pressed={orderArmed} disabled={!canOrder&&!orderArmed} aria-label={orderArmed?"Cancel target order":"Order selected ships: then tap a destination or enemy"} onClick={()=>{setPane(null);onOrder()}}><Crosshair aria-hidden="true"/><span>{orderArmed?"Cancel order":"Order"}</span></Button>
+        </div>
+      </div>
     </div>
   );
 }

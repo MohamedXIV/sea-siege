@@ -60,8 +60,8 @@ export function BuildingInspector({
     n.remaining > 0 && withinRigRange(n.gridX, n.gridY));
 
   return (
-    <div className="space-y-2 text-xs">
-      <div>
+    <div className="sea-building-inspector space-y-2 text-xs">
+      <div className="sea-inspector-heading">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-bold text-white">{details.name}</span>
           <span className={own ? "text-cyan-300" : "text-rose-300"}>
@@ -71,7 +71,8 @@ export function BuildingInspector({
         <div className="text-[11px] font-semibold text-sky-300">{details.role}</div>
         <p className="mt-1 text-[11px] leading-4 text-slate-300">{details.description}</p>
       </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+      {maxHp!==null&&maxHp>0&&<div className="sea-hull-meter" role="meter" aria-label="Structure health" aria-valuemin={0} aria-valuemax={maxHp} aria-valuenow={Math.max(0,Math.min(maxHp,building.hp))}><span style={{width:`${Math.max(0,Math.min(100,building.hp/maxHp*100))}%`}}/></div>}
+      <div className="sea-inspector-stats flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
         <span>HP {building.hp}{maxHp ? ` / ${maxHp}` : ""}</span>
         <span className={online ? "text-emerald-300" : "text-amber-300"}>
           {condition(building.complete, building.connected, building.hp)}
@@ -94,7 +95,7 @@ export function BuildingInspector({
       )}
 
       {building.kind === "salvage_rig" && (
-        <div className="space-y-1 rounded border border-slate-700/70 bg-slate-900/50 p-2 text-[11px]">
+        <div className="sea-inspector-well space-y-1 text-[11px]">
           <div className="flex items-center gap-1 font-semibold text-emerald-300">
             <Pickaxe className="size-3" /> Extraction radius: {ECONOMY_RULES.rigRangeCells} cells
           </div>
@@ -129,7 +130,7 @@ export function BuildingInspector({
       )}
 
       {building.kind === "workshop" && (
-        <div className="space-y-1.5 rounded border border-slate-700/70 bg-slate-900/50 p-2">
+        <div className="sea-inspector-well space-y-1.5">
           <div className="flex items-center gap-1 font-semibold text-cyan-200">
             <Hammer className="size-3" /> Workshop {tier ? `Tier ${tier}` : ""}
           </div>
@@ -164,7 +165,7 @@ export function BuildingInspector({
       )}
 
       {building.kind === "shipyard" && (
-        <div className="space-y-2 rounded border border-slate-700/70 bg-slate-900/50 p-2">
+        <div className="sea-inspector-well space-y-2">
           <div className="flex items-center gap-1 font-bold text-cyan-200">
             <Factory className="size-3" /> Shipyard Production
           </div>
@@ -179,7 +180,7 @@ export function BuildingInspector({
                   "Production is paused until construction finishes and the Shipyard is connected."}
                 {" "}One ship is built at a time; launch requires open navigable water nearby.
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="sea-live-catalog grid gap-1.5">
                 {SHIP_TYPES.map(kind => {
                   const rule = ECONOMY_RULES.ships[kind];
                   return (
