@@ -184,7 +184,7 @@
 .sea-industrial .sea-command-buttons [data-slot=button]{height:auto;min-height:48px;min-width:65px;flex-direction:column;gap:3px;font-size:11px;padding:5px}
 .sea-command-buttons svg{width:20px;height:20px}
 .sea-industrial .sea-command-buttons .sea-touch-order{display:none}
-@media(pointer:coarse),(max-width:1023px){.sea-industrial .sea-command-buttons .sea-touch-order{display:inline-flex}}
+@media(any-pointer:coarse){.sea-industrial .sea-command-buttons .sea-touch-order{display:inline-flex}}
 .sea-placement-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;flex:none}
 .sea-placement-banner>div{display:grid;gap:2px;min-width:0}
 .sea-placement-banner strong{font:700 13px/1.1 var(--ss-title-font);color:#e6c889}
@@ -230,3 +230,12 @@
 @media(orientation:portrait) and (pointer:coarse){.sea-battle-hud .sea-battle-field,.sea-battle-hud .sea-battle-resources{display:none}.sea-battle-hud .sea-battle-top{display:flex;justify-content:flex-end}}
 @media(prefers-reduced-motion:reduce){.sea-hull-meter>span{transition:none}}
 .sea-industrial[data-high-contrast=true] .sea-battle-sheet{background:#101820;border-color:#e1edf3}
+
+.sea-battle-camera [hidden],.sea-live-sheets:not(:has(>section:not([hidden]))){display:none!important}
+.sea-battle-camera{max-height:100%}
+.sea-battle-camera #sea-live-minimap{min-height:0;overflow:auto;pointer-events:auto;overscroll-behavior:contain}
+.sea-local-command-accepted{align-self:flex-start;background:#132a28ed;border:1px solid #83a899;color:#d6eadc;font-size:12px;padding:5px 10px;pointer-events:none}
+.sea-industrial [data-command=cancel]{--ss-pigment:#bea7a0}
+.sea-battle-hud .sea-rotate-notice{min-height:0}
+@media(max-height:520px) and (max-width:1200px){.sea-industrial .sea-battle-sheet{max-height:min(43svh,220px)}.sea-command-buttons{flex-wrap:nowrap}.sea-command-selection strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media(forced-colors:active){.sea-hull-meter{border:1px solid CanvasText}.sea-hull-meter>span{background:Highlight;forced-color-adjust:none}}

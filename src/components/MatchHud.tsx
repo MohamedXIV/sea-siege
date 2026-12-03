@@ -79,15 +79,15 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
           <Button type="button" variant="outline" size="sm" aria-label="Find enemy" title="Find enemy" disabled={!connected||!state.visibleEnemies.length} onClick={()=>window.dispatchEvent(new Event(FOCUS_ENEMY_EVENT))}><Crosshair aria-hidden="true"/></Button>
           <Button type="button" variant="outline" size="sm" aria-label="Zoom out" onClick={()=>window.dispatchEvent(new CustomEvent(MOBILE_ZOOM_EVENT,{detail:{direction:"out"}}))}><Minus aria-hidden="true"/></Button>
           <Button type="button" variant="outline" size="sm" aria-label="Zoom in" onClick={()=>window.dispatchEvent(new CustomEvent(MOBILE_ZOOM_EVENT,{detail:{direction:"in"}}))}><Plus aria-hidden="true"/></Button>
-          <Button type="button" variant="outline" size="sm" aria-label="Tactical minimap" aria-expanded={mapOpen} aria-controls="sea-live-minimap" aria-pressed={mapOpen} onClick={()=>setMapOpen(v=>!v)}><MapIcon aria-hidden="true"/></Button>
-          <Button type="button" variant="outline" size="sm" aria-label="Controls help" aria-expanded={helpOpen} aria-controls="sea-controls-help" aria-pressed={helpOpen} onClick={()=>setHelpOpen(v=>!v)}><Compass aria-hidden="true"/></Button>
+          <Button type="button" variant="outline" size="sm" aria-label="Tactical minimap" aria-expanded={mapOpen} aria-controls="sea-live-minimap" aria-pressed={mapOpen} onClick={()=>{setMapOpen(v=>!v);setHelpOpen(false)}}><MapIcon aria-hidden="true"/></Button>
+          <Button type="button" variant="outline" size="sm" aria-label="Controls help" aria-expanded={helpOpen} aria-controls="sea-controls-help" aria-pressed={helpOpen} onClick={()=>{setHelpOpen(v=>!v);setMapOpen(false)}}><Compass aria-hidden="true"/></Button>
         </div>
-        {mapOpen&&<div id="sea-live-minimap"><TacticalOverview key={match.id.toString()} state={state}/></div>}
-        {helpOpen&&<section id="sea-controls-help" className="sea-hud-panel sea-battle-help pointer-events-auto" aria-label="Controls help">
+        <div id="sea-live-minimap" hidden={!mapOpen}>{mapOpen&&<TacticalOverview key={match.id.toString()} state={state}/>}</div>
+        <section id="sea-controls-help" hidden={!helpOpen} className="sea-hud-panel sea-battle-help pointer-events-auto" aria-label="Controls help">
           <strong>Field controls</strong><p>Mouse: click to select, drag to select a fleet, right-click water or enemies to issue orders.</p>
           <p>Touch: select a ship, arm Order, then tap a target. Drag water to pan.</p>
           <p>{formatKeyBinding(settings.controls.keybindings.focusHome)} — home · {formatKeyBinding(settings.controls.keybindings.focusEnemy)} — enemy · Esc / {formatKeyBinding(settings.controls.keybindings.cancelWorldAction)} — cancel.</p>
-        </section>}
+        </section>
       </div>
       <div className="sea-battle-deck">
         <GeminiCommandDock key={match.id.toString()} state={state} selected={selected} selectionLabel={selectionLabel}
