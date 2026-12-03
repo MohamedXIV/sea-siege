@@ -19,7 +19,7 @@ export const ICON_TREATMENTS = [
   { id: "painted", label: "Painted", description: "Matte stencil pigment applied directly to the steel face." },
 ] as const;
 export type IconTreatment = typeof ICON_TREATMENTS[number]["id"];
-export const DEFAULT_APPEARANCE = { material: "mixed", typeface: "mixed", wear: 35, iconTreatment: "painted" } as const;
+export const DEFAULT_APPEARANCE = { material: "mixed", typeface: "mixed", wear: 35, iconTreatment: "hybrid" } as const;
 export function normalizeWear(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : DEFAULT_APPEARANCE.wear;
 }

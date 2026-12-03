@@ -13,7 +13,7 @@ test("wear is bounded and represented as a CSS fraction",()=>{
   assert.equal(normalizeWear(NaN),DEFAULT_APPEARANCE.wear);
   assert.deepEqual(appearanceVariables(80),{"--ss-wear":.8});
 });
-test("icon treatments are unique and painted is the experimental default",()=>{
+test("icon treatments are unique and hybrid is the approved default",()=>{
   assert.deepEqual(ICON_TREATMENTS.map(x=>x.id),["hybrid","engraved","painted"]);
-  assert.equal(DEFAULT_APPEARANCE.iconTreatment,"painted");
+  assert.equal(DEFAULT_APPEARANCE.iconTreatment,"hybrid");
 });
