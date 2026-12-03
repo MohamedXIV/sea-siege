@@ -60,7 +60,7 @@
 /* Finish tokens are inherited independently by each gallery comparison row.
    initial deliberately activates the var() fallback ON the command itself,
    where the per-command pigment is defined. */
-.ss-lab,.ss-lab [data-icon-treatment=painted],.ss-lab[data-icon-treatment=painted]{
+:is(.ss-lab,.sea-industrial),:is(.ss-lab,.sea-industrial) [data-icon-treatment=painted],:is(.ss-lab,.sea-industrial)[data-icon-treatment=painted]{
   --ss-icon-rest:initial;
   --ss-icon-active:initial;
   --ss-icon-rest-opacity:.94;
@@ -74,8 +74,8 @@
   --ss-icon-socket-bottom:transparent;
   --ss-icon-socket-shadow:none;
 }
-.ss-lab[data-icon-treatment=engraved],.ss-lab [data-icon-treatment=engraved],
-.ss-lab[data-icon-treatment=hybrid],.ss-lab [data-icon-treatment=hybrid]{
+:is(.ss-lab,.sea-industrial)[data-icon-treatment=engraved],:is(.ss-lab,.sea-industrial) [data-icon-treatment=engraved],
+:is(.ss-lab,.sea-industrial)[data-icon-treatment=hybrid],:is(.ss-lab,.sea-industrial) [data-icon-treatment=hybrid]{
   --ss-icon-rest:#b4bec3;
   --ss-icon-active:#c4cdd1;
   --ss-icon-rest-opacity:1;
@@ -89,7 +89,7 @@
   --ss-icon-socket-bottom:#85939d;
   --ss-icon-socket-shadow:inset 0 2px 3px #060d14a0;
 }
-.ss-lab[data-icon-treatment=hybrid],.ss-lab [data-icon-treatment=hybrid]{
+:is(.ss-lab,.sea-industrial)[data-icon-treatment=hybrid],:is(.ss-lab,.sea-industrial) [data-icon-treatment=hybrid]{
   --ss-icon-active:initial;
   --ss-icon-active-relief:none;
   --ss-icon-active-mask:url("./assets/stencil-wear.svg");

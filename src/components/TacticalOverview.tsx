@@ -59,9 +59,9 @@ export function TacticalOverview({ state }: TacticalOverviewProps) {
   };
 
   return (
-    <aside className="sea-hud-panel sea-hud-minimap pointer-events-auto absolute right-2 top-2 w-28 p-2 text-slate-200 sm:right-3 sm:w-36 xl:w-44">
+    <aside className="sea-hud-panel sea-hud-minimap sea-tactical-map pointer-events-auto">
       <div className="mb-1 flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-sky-400">
-        <span>Strategic Minimap</span>
+        <span className="sea-printed-label">TACTICAL MAP</span>
         <span className="font-mono text-slate-400">{cells}×{cells}</span>
       </div>
       <button
@@ -112,7 +112,7 @@ export function TacticalOverview({ state }: TacticalOverviewProps) {
             fill="none" stroke="#e2e8f0" strokeWidth="0.65" />
         </svg>
       </button>
-      <div id="minimap-keyboard-guide" className="mt-1 text-[10px] text-slate-300">
+      <div id="minimap-keyboard-guide" className="sea-map-guide mt-1 text-[10px] text-slate-300">
         {state.worldChunks.length
           ? "Click to jump · focus and use arrows to pan"
           : "Loading world from server…"}

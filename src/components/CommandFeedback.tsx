@@ -36,14 +36,10 @@ export function CommandFeedback() {
   }, [notice]);
 
   return (
-    <div className="pointer-events-none absolute left-1/2 top-2 z-20 w-[min(90vw,26rem)] -translate-x-1/2" data-command-feedback>
+    <div className="sea-battle-feedback pointer-events-none absolute left-1/2 top-2 z-20 w-[min(90vw,26rem)] -translate-x-1/2" data-command-feedback>
       {notice && (
         <div key={notice.id} role={notice.success ? "status" : "alert"}
-          className={`game-feedback-enter flex items-start gap-2 rounded-lg border px-3 py-2 text-sm shadow-xl backdrop-blur-md ${
-            notice.success
-              ? "border-emerald-500/60 bg-slate-950/95 text-emerald-100"
-              : "border-rose-500/70 bg-slate-950/95 text-rose-100"
-          }`}>
+          className="game-feedback-enter sea-feedback-plate" data-success={notice.success}>
           {notice.success
             ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             : <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}

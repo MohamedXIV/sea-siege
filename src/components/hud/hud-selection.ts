@@ -30,3 +30,15 @@ export function getHudSelectionLabel(selection: HudSelection, state: SpacetimeCl
 
   return "No selection";
 }
+
+/** Stable context identity; excludes stale or unavailable rows and volatile HP/position. */
+export function hudSelectionKey(selection: HudSelection, state: SpacetimeClientState): string | null {
+  if (state.status !== "connected" || state.subscriptionStatus !== "applied" || !state.myMembership) return null;
+  if (selection?.type === "ship") {
+    const ids = new Set(selection.shipIds ?? [selection.id]);
+    const live = state.myShips.filter(ship => ids.has(ship.id)).map(ship => ship.id.toString()).sort();
+    return live.length ? "ship:" + live.join(",") : null;
+  }
+  if (selection?.type === "structure" && state.battleStructures.some(row => row.id === selection.id)) return "structure:" + selection.id.toString();
+  return null;
+}

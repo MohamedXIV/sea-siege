@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_APPEARANCE } from "../src/settings/appearance";
 import { DEFAULT_GAME_SETTINGS, sanitizeGameSettings } from "../src/settings/game-settings";
 import { GAME_SETTINGS_STORAGE_KEY, readGameSettings, saveGameSettings, removeGameSettings } from "../src/settings/settings-storage";
 
@@ -75,4 +76,25 @@ describe("device-local settings", () => {
     const mappings = Object.values(broken.controls.keybindings).map(k => `${k.shift}:${k.code}`);
     expect(new Set(mappings).size).toBe(mappings.length);
   });
+});
+
+describe("appearance preferences", () => {
+  it("loads old v1 settings without losing controls or accessibility", () => {
+    const value = sanitizeGameSettings({version:1, controls:{zoomSensitivity:1.5,keybindings:{focusHome:{code:"KeyJ",shift:true}}}, accessibility:{highContrast:true}});
+    expect(value.appearance).toEqual(DEFAULT_APPEARANCE);
+    expect(value.controls.keybindings.focusHome).toEqual({code:"KeyJ",shift:true});
+    expect(value.controls.zoomSensitivity).toBe(1.5);
+    expect(value.accessibility.highContrast).toBe(true);
+  });
+  it("validates each appearance field independently", () => {
+    expect(sanitizeGameSettings({version:1,appearance:{material:"raw",typeface:"bogus",iconTreatment:"painted",wear:999}}).appearance)
+      .toEqual({material:"raw",typeface:"mixed",iconTreatment:"painted",wear:100});
+    expect(sanitizeGameSettings({version:1,appearance:{wear:NaN,material:[],iconTreatment:"invalid"}}).appearance).toEqual(DEFAULT_APPEARANCE);
+  });
+});
+
+it("defaults UI audio off for old settings and validates volume", () => {
+  expect(sanitizeGameSettings({version:1}).uiAudio).toEqual({enabled:false,volume:.3});
+  expect(sanitizeGameSettings({version:1,uiAudio:{enabled:true,volume:2}}).uiAudio).toEqual({enabled:true,volume:1});
+  expect(sanitizeGameSettings({version:1,uiAudio:{enabled:"yes",volume:NaN}}).uiAudio).toEqual({enabled:false,volume:.3});
 });

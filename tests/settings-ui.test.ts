@@ -1,6 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { AccessibilitySettings, AudioSettings } from "../src/components/settings/PreferencePanels";
+import { AppearanceSettings } from "../src/components/AppearanceSettings";
 import { KeybindingEditor } from "../src/components/KeybindingEditor";
 import { restoreSettingsOpenerFocus } from "../src/components/GameSettingsDialog";
 import { DEFAULT_GAME_SETTINGS } from "../src/settings/game-settings";
@@ -44,4 +46,20 @@ describe("player-facing controls settings", () => {
     restoreSettingsOpenerFocus(gone, null, results);
     expect(resultFocus).toHaveBeenCalledOnce();
   });
+});
+
+it("offers real appearance choices with approved defaults and local reset", () => {
+  const html=renderToStaticMarkup(createElement(AppearanceSettings,{value:DEFAULT_GAME_SETTINGS.appearance,onChange:()=>{}}));
+  for(const label of ["Metal surface","Icon finish","Typeface","Surface wear","Reset appearance","Hybrid","Engraved","Painted"]) expect(html).toContain(label);
+  expect(html).toMatch(/<button\b(?=[^>]*\bdata-icon-treatment="hybrid")(?=[^>]*\baria-pressed="true")[^>]*>/);
+});
+
+it("exposes supported accessibility choices without unimplemented scaling",()=>{
+  const html=renderToStaticMarkup(createElement(AccessibilitySettings,{value:DEFAULT_GAME_SETTINGS.accessibility,onChange:()=>{}}));
+  expect(html).toContain("High contrast");expect(html).toContain("Follow device");expect(html).not.toContain("UI scale");
+});
+it("disables UI volume and test sound while audio is disabled",()=>{
+  const html=renderToStaticMarkup(createElement(AudioSettings,{value:DEFAULT_GAME_SETTINGS.uiAudio,onChange:()=>{}}));
+  expect(html).toContain("Enable UI sound effects");expect(html).toContain("30%");expect(html).toMatch(/<input\b(?=[^>]*aria-label="UI volume")(?=[^>]*disabled)[^>]*>/);
+  expect(html).toMatch(/<button\b(?=[^>]*data-ui-sfx="order")(?=[^>]*disabled)[^>]*>/);
 });

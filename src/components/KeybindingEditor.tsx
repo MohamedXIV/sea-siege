@@ -36,15 +36,15 @@ export function KeybindingEditor({ settings, onRebind, onResetAction }: Keybindi
     return () => window.removeEventListener("keydown", onCapture, { capture: true });
   }, [capturing, onRebind]);
 
-  return <div className="space-y-3" role="group" aria-label="Keyboard controls">
-    <p className="text-sm text-muted-foreground">
+  return <div className="sea-keybindings" role="group" aria-label="Keyboard controls">
+    <p className="sea-settings-note">
       Choose a key for each world action. Ctrl, Alt and browser shortcuts are reserved. Escape always cancels.
     </p>
     {GAME_ACTION_IDS.map(action => <div key={action}
-      className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-card/70 p-2.5">
-      <span className="min-w-[10rem] flex-1 text-sm">{GAME_ACTION_LABELS[action]}</span>
+      className="sea-keybinding-row">
+      <span className="sea-keybinding-label">{GAME_ACTION_LABELS[action]}</span>
       <div className="flex items-center gap-2">
-        <kbd className="min-w-12 rounded border border-border bg-background px-2 py-1 text-center font-mono text-sm">
+        <kbd className="sea-keycap">
           {formatKeyBinding(settings.controls.keybindings[action])}
         </kbd>
         <Button type="button" size="sm" variant="outline"

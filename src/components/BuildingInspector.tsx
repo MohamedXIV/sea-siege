@@ -1,5 +1,6 @@
-import { Anchor, CircleX, Factory, Hammer, Pickaxe, Shield } from "lucide-react";
+import { CircleX, Factory, Hammer, Pickaxe, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EntityArt } from "@/ui-playground/PixelArt";
 import { spacetimeClient, type SpacetimeClientState } from "@/network/spacetime-client";
 import type { GeminiBattleStructure } from "@/module_bindings/types";
 import { buildingInfo, buildingMaxHp } from "@/game/buildings/building-info";
@@ -59,8 +60,8 @@ export function BuildingInspector({
     n.remaining > 0 && withinRigRange(n.gridX, n.gridY));
 
   return (
-    <div className="space-y-2 text-xs">
-      <div>
+    <div className="sea-building-inspector space-y-2 text-xs">
+      <div className="sea-inspector-heading">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-bold text-white">{details.name}</span>
           <span className={own ? "text-cyan-300" : "text-rose-300"}>
@@ -70,7 +71,8 @@ export function BuildingInspector({
         <div className="text-[11px] font-semibold text-sky-300">{details.role}</div>
         <p className="mt-1 text-[11px] leading-4 text-slate-300">{details.description}</p>
       </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+      {maxHp!==null&&maxHp>0&&<div className="sea-hull-meter" role="meter" aria-label="Structure health" aria-valuemin={0} aria-valuemax={maxHp} aria-valuenow={Math.max(0,Math.min(maxHp,building.hp))}><span style={{width:`${Math.max(0,Math.min(100,building.hp/maxHp*100))}%`}}/></div>}
+      <div className="sea-inspector-stats flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
         <span>HP {building.hp}{maxHp ? ` / ${maxHp}` : ""}</span>
         <span className={online ? "text-emerald-300" : "text-amber-300"}>
           {condition(building.complete, building.connected, building.hp)}
@@ -93,7 +95,7 @@ export function BuildingInspector({
       )}
 
       {building.kind === "salvage_rig" && (
-        <div className="space-y-1 rounded border border-slate-700/70 bg-slate-900/50 p-2 text-[11px]">
+        <div className="sea-inspector-well space-y-1 text-[11px]">
           <div className="flex items-center gap-1 font-semibold text-emerald-300">
             <Pickaxe className="size-3" /> Extraction radius: {ECONOMY_RULES.rigRangeCells} cells
           </div>
@@ -128,7 +130,7 @@ export function BuildingInspector({
       )}
 
       {building.kind === "workshop" && (
-        <div className="space-y-1.5 rounded border border-slate-700/70 bg-slate-900/50 p-2">
+        <div className="sea-inspector-well space-y-1.5">
           <div className="flex items-center gap-1 font-semibold text-cyan-200">
             <Hammer className="size-3" /> Workshop {tier ? `Tier ${tier}` : ""}
           </div>
@@ -163,7 +165,7 @@ export function BuildingInspector({
       )}
 
       {building.kind === "shipyard" && (
-        <div className="space-y-2 rounded border border-slate-700/70 bg-slate-900/50 p-2">
+        <div className="sea-inspector-well space-y-2">
           <div className="flex items-center gap-1 font-bold text-cyan-200">
             <Factory className="size-3" /> Shipyard Production
           </div>
@@ -178,21 +180,21 @@ export function BuildingInspector({
                   "Production is paused until construction finishes and the Shipyard is connected."}
                 {" "}One ship is built at a time; launch requires open navigable water nearby.
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="sea-live-catalog grid gap-1.5">
                 {SHIP_TYPES.map(kind => {
                   const rule = ECONOMY_RULES.ships[kind];
                   return (
-                    <Button key={kind} size="sm" variant="outline"
-                      className="h-auto min-h-10 flex-col items-start border-slate-700 px-2 py-1 text-[11px]"
+                    <Button key={kind} size="sm" variant="outline" data-command="build"
+                      className="sea-live-entity h-auto min-h-11 flex-col items-center border-slate-700 px-2 py-1 text-[11px]"
                       disabled={pending || !online || queueFull || iron < rule.cost}
                       onClick={() => void perform(() => spacetimeClient.enqueueShip(building.id, kind))}>
-                      <span><Anchor className="mr-1 inline size-3" />{kind.toUpperCase()}</span>
+                      <span className="sea-art-well"><EntityArt kind={kind}/></span><span className="sea-entity-name">{kind.toUpperCase()}</span>
                       <span className="text-amber-300">{rule.cost} Iron · {rule.buildMs / 1000}s</span>
                     </Button>
                   );
                 })}
               </div>
-              <div className="text-[11px] text-slate-300">
+              <div className="sea-queue-summary">
                 Queue: {jobs.length} / {ECONOMY_RULES.shipyardQueueLimit}
                 {queueFull ? " · Full" : ""}
                 {iron < ECONOMY_RULES.ships.scout.cost ? " · Not enough Iron for a Scout" : ""}
@@ -213,17 +215,15 @@ export function BuildingInspector({
                       job.remainingUs === 0n ? "Awaiting clear launch water" :
                       `Building · ${progress}%`;
                     return (
-                      <li key={job.id.toString()} className="flex items-center justify-between gap-2 rounded bg-slate-800/70 p-1.5">
-                        <div className="min-w-0">
+                      <li key={job.id.toString()} className="sea-queue-row">
+                        <div className="sea-queue-info">
                           <div className="font-semibold">{index + 1}. {job.shipKind.toUpperCase()}</div>
                           <div className="text-[10px] text-slate-400">{status}</div>
                           {index === 0 && progress > 0 && progress < 100 && online && (
-                            <div className="mt-1 h-1 w-32 max-w-full rounded bg-slate-700">
-                              <div className="h-1 rounded bg-cyan-400" style={{ width: `${progress}%` }} />
-                            </div>
+                            <div className="sea-queue-progress" role="progressbar" aria-label={`${job.shipKind} production`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{width:`${progress}%`}}/></div>
                           )}
                         </div>
-                        <Button size="sm" variant="ghost" className="h-7 text-[10px] text-rose-300"
+                        <Button size="sm" variant="outline" data-command="cancel" className="h-7 text-[11px]"
                           disabled={pending}
                           onClick={() => void perform(() => spacetimeClient.cancelShipProduction(job.id))}>
                           <CircleX className="size-3" /> Cancel
