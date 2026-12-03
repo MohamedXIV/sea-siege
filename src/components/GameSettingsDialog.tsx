@@ -57,6 +57,12 @@ export function GameSettingsDialog({ open, onOpenChange, returnFocusTo }: GameSe
       <AppearanceSettings value={settings.appearance} onChange={appearance => {
         gameSettingsStore.update({ ...gameSettingsStore.getSnapshot(), appearance });
       }} />
+      <section aria-label="UI sound" className="space-y-2">
+        <h2 className="sea-printed-label text-sm font-semibold uppercase tracking-wide">UI sound</h2>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.uiAudio.enabled} onChange={e => gameSettingsStore.update({...gameSettingsStore.getSnapshot(), uiAudio:{...gameSettingsStore.getSnapshot().uiAudio, enabled:e.target.checked}})}/> Enable UI sound effects</label>
+        <label className="grid gap-1 text-xs">UI volume: {Math.round(settings.uiAudio.volume * 100)}%<input aria-label="UI volume" type="range" min={0} max={100} step={5} value={Math.round(settings.uiAudio.volume * 100)} onChange={e => gameSettingsStore.update({...gameSettingsStore.getSnapshot(), uiAudio:{...gameSettingsStore.getSnapshot().uiAudio, volume:Number(e.target.value)/100}})}/></label>
+        <Button type="button" variant="outline" data-ui-sfx="order" disabled={!settings.uiAudio.enabled || settings.uiAudio.volume === 0}>Test sound</Button>
+      </section>
       {notice && <p role="alert" className="text-sm text-amber-300">{notice}</p>}
       <DialogFooter>
         <Button variant="outline" type="button" onClick={() => {

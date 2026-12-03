@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { reportLiveUiOutcome } from "@/components/hud/live-ui-sound";
 import { spacetimeClient, type SpacetimeClientState } from "@/network/spacetime-client";
 import type { Ship } from "@/module_bindings/types";
 import { withinWorkshopRange } from "../../spacetimedb/src/sim/workshop";
@@ -45,8 +46,10 @@ export function ShipRefitPanel({
     setMessage(null);
     try {
       await spacetimeClient.refitShip(workshop.id, ship.id, kind);
+      reportLiveUiOutcome(state.activeMatchId, true);
       setMessage(`${SHIP_REFIT_RULES[kind].label} requested from Workshop`);
     } catch (error) {
+      reportLiveUiOutcome(state.activeMatchId, false);
       setMessage(error instanceof Error ? error.message : "Server rejected refit");
     } finally {
       setPending(null);

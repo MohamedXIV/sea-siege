@@ -12,6 +12,8 @@ import { MatchResultOverlay } from "@/components/MatchResultOverlay";
 import { useSpacetime } from "@/network/useSpacetime";
 import { useGameSettings } from "@/settings/use-game-settings";
 import { formatKeyBinding } from "@/settings/keybindings";
+import { appearanceAttributes } from "@/settings/appearance";
+import { useLiveUiSound } from "@/components/hud/live-ui-sound";
 
 /**
  * Gemini's original Tactical Deployment screen and Battlefield overlay.
@@ -24,6 +26,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsOpener = useRef<HTMLElement | null>(null);
   const settings = useGameSettings();
+  useLiveUiSound(settings.uiAudio);
   const openSettingsFrom = (opener: HTMLElement) => {
     settingsOpener.current = opener;
     setSettingsOpen(true);
@@ -40,7 +43,7 @@ export default function App() {
     : status === "reconnecting" ? "Reconnecting" : "Connecting";
 
   return (
-    <main className="relative min-h-svh overflow-hidden bg-[#040d17] text-slate-100">
+    <main className="sea-industrial relative min-h-svh overflow-hidden bg-[#040d17] text-slate-100" {...appearanceAttributes(settings.appearance)} data-high-contrast={settings.accessibility.highContrast} data-reduced-motion={settings.accessibility.reducedMotion}>
       <div className="absolute inset-0">
         <PhaserViewport />
       </div>
@@ -87,7 +90,7 @@ export default function App() {
                 <div className="inline-flex items-center gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-1 font-mono text-xs uppercase tracking-widest text-amber-300">
                   <Waves className="size-3.5" /> Drowned Industrial Naval Warfare
                 </div>
-                <h1 className="text-5xl font-extrabold leading-none tracking-tight text-white md:text-6xl">
+                <h1 className="sea-display-title text-5xl font-extrabold leading-none tracking-tight text-white md:text-6xl">
                   SEA <span className="text-sky-400">SIEGE</span>
                 </h1>
                 <p className="max-w-xl text-sm leading-relaxed text-slate-300 md:text-base">
@@ -111,7 +114,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="space-y-2.5 rounded-xl border border-slate-700 bg-slate-950/90 p-5 shadow-2xl backdrop-blur-sm lg:col-span-5">
+              <div className="sea-hud-panel space-y-2.5 rounded-xl border border-slate-700 bg-slate-950/90 p-5 shadow-2xl lg:col-span-5">
                 <div className="border-b border-slate-800 pb-2 font-mono text-xs uppercase tracking-wider text-slate-400">
                   Tactical Deployment Console
                 </div>

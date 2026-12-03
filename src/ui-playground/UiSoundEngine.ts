@@ -29,6 +29,12 @@ export class UiSoundEngine {
     if(this.context && this.master) this.master.gain.setTargetAtTime(this.volume*SOUND_LIMITS.masterGain,this.context.currentTime,.025);
     if(this.volume===0)this.silence();
   }
+  /** Unlock without playing a cue, only from an actual user gesture. */
+  async unlock(): Promise<void> {
+    if (!this.enabled || !this.volume || typeof document === "undefined" || document.hidden) return;
+    try { const ctx = this.getContext(); if (ctx?.state === "suspended") await ctx.resume(); } catch { /* unavailable audio is nonfatal */ }
+  }
+  isUnlocked(): boolean { return this.context?.state === "running"; }
   private getContext(): AudioContext | null {
     if(this.context)return this.context;
     if(!supportsUiAudio())return null;

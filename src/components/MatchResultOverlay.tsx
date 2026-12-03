@@ -108,7 +108,7 @@ export function MatchResultOverlay({
       className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-[#030912]/85 p-3 text-slate-100 backdrop-blur-sm sm:p-6">
       <section ref={dialogRef} tabIndex={-1} onKeyDown={keepFocusInDialog}
         role="dialog" aria-modal="true" aria-labelledby="match-result-heading"
-        className="pointer-events-auto my-auto w-full max-w-3xl space-y-4 rounded-xl border border-sky-800/60 bg-slate-950/95 p-4 shadow-2xl sm:p-6">
+        className="sea-hud-panel pointer-events-auto my-auto w-full max-w-3xl space-y-4 rounded-xl border border-sky-800/60 bg-slate-950/95 p-4 shadow-2xl sm:p-6">
         <header className="space-y-2 border-b border-slate-800 pb-4 text-center">
           <div className="flex justify-center">
             {isVictory ? <Trophy className="size-9 text-emerald-300" /> :
@@ -116,7 +116,7 @@ export function MatchResultOverlay({
               <XCircle className="size-9 text-rose-300" />}
           </div>
           <h1 id="match-result-heading"
-            className={`font-mono text-3xl font-black tracking-[0.2em] sm:text-5xl ${accent}`}>
+            className={`sea-display-title text-3xl font-black tracking-[0.2em] sm:text-5xl ${accent}`}>
             {headline}
           </h1>
           <p className="font-mono text-xs uppercase tracking-wider text-slate-300">

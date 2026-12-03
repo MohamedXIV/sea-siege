@@ -41,7 +41,7 @@
   font-family:var(--ss-title-font);font-weight:700;letter-spacing:.035em;
   box-shadow:inset 0 0 0 2px #10182080,inset 0 3px #e5edf01c,inset 0 -3px #080e15,0 2px #060c13;
   text-shadow:0 1px #0a121a;
-  transition:background-color 120ms,border-color 120ms,box-shadow 70ms;
+  transition:background-color var(--ss-motion-hover,120ms),border-color var(--ss-motion-hover,120ms),box-shadow var(--ss-motion-press,70ms);
 }
 .sea-industrial [data-slot=button]::before{
   content:"";position:absolute;inset:4px;z-index:-1;pointer-events:none;
@@ -55,7 +55,7 @@
   border-color:#c6aa70;background:var(--ss-button-active);
   box-shadow:inset 0 0 0 2px #0b121b,inset 0 -4px #c7a66b,0 2px #060c13;
 }
-.sea-industrial [data-slot=button]:active:not(:disabled){box-shadow:inset 0 2px 4px #050b12,inset 0 0 0 2px #0a111b}
+.sea-industrial [data-slot=button]:active:not(:disabled){translate:0 1px;box-shadow:inset 0 2px 4px #050b12,inset 0 0 0 2px #0a111b}
 .sea-industrial [data-slot=button]:disabled{background:#253038;border-color:#64717a;color:#b0bcc4;opacity:.8;box-shadow:none}
 .sea-industrial [data-command=move]{--ss-pigment:#b3c19d}
 .sea-industrial [data-command=build]{--ss-pigment:#adc4c8}
@@ -77,7 +77,7 @@
 .sea-industrial[data-game-settings-dialog] select{background:#17232c;border:1px solid var(--ss-frame-high);padding:6px;color:#eff6fa;border-radius:2px}
 .sea-industrial[data-game-settings-dialog] [data-slot=dialog-close]{min-width:44px;min-height:44px}
 .sea-industrial :is(button,select,input):focus-visible{outline:2px solid #a1eaff;outline-offset:2px}
-.sea-industrial[data-reduced-motion=on] *{transition:none!important;animation:none!important}
+.sea-industrial[data-reduced-motion=on] *{transition:none!important;animation:none!important;translate:none!important}
 .sea-industrial[data-high-contrast=true] :is(.sea-hud-panel,.sea-hud-overview,[data-slot=button]),
 .sea-industrial[data-high-contrast=true][data-game-settings-dialog]{background:#111a22;border:2px solid #e1edf3;color:#fff}
 .sea-industrial[data-high-contrast=true] [data-slot=button][aria-pressed=true]{border-color:#ffda7d;box-shadow:inset 0 -3px #ffda7d}
@@ -97,3 +97,34 @@
   .sea-industrial :is([data-slot=button],.sea-appearance-sample) svg{filter:none;mask-image:none;opacity:1;color:ButtonText}
   .sea-industrial [data-slot=button][aria-pressed=true]{outline:2px solid Highlight}
 }
+
+/* Contextual deck: one bounded sheet at a time, no invisible pointer blockers. */
+.sea-industrial .sea-display-title{font-family:var(--ss-title-font);letter-spacing:.06em}
+.sea-context-deck [hidden]{display:none!important}
+.sea-live-sheet{min-width:0;border:1px solid var(--ss-frame-mid);background:var(--sea-hud-inset);padding:8px;animation:sea-sheet-in var(--ss-motion-open,180ms) var(--ss-motion-ease,ease-out) both}
+@keyframes sea-sheet-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.sea-live-catalog{grid-template-columns:repeat(auto-fit,minmax(min(100%,98px),1fr))}
+.sea-industrial .sea-live-entity{white-space:normal;min-width:0;overflow-wrap:anywhere}
+.sea-art-well{display:grid;place-items:center;flex:none;width:38px;height:38px;border:1px solid var(--ss-frame-mid);background:#101a22;padding:2px}
+/* Schematic unit art is not a line icon: never stencil or desaturate it. */
+.sea-industrial [data-slot=button] .sea-art-well svg{width:100%;height:100%;mask-image:none;filter:none;opacity:1}
+.sea-resource-glyph{display:inline-flex;width:17px;height:17px;flex:none}
+.sea-resource-glyph svg{width:100%;height:100%}
+.sea-placement-status{border-left:2px solid #c6aa70;padding:3px 6px;color:#e1dfd5}
+.sea-deck-navigation summary{min-height:32px;align-content:center}
+.sea-industrial .sea-hud-command-panel{max-height:min(49svh,29rem)}
+@media(max-width:1023px){
+  .sea-deck-navigation summary{min-height:44px}
+  .sea-industrial .sea-hud-command-panel{max-height:min(49svh,22rem)}
+}
+@media(max-width:1023px) and (max-height:520px){
+  .sea-industrial .sea-hud-command-panel{max-width:calc(100vw - 8rem);max-height:min(49svh,18rem)}
+  .sea-live-catalog{grid-template-columns:repeat(auto-fit,minmax(min(100%,85px),1fr))}
+  .sea-art-well{width:30px;height:30px}
+  .sea-industrial .sea-hud-header{gap:3px}
+  .sea-industrial .sea-hud-header .sea-hud-panel:first-child{padding:4px 6px}
+  .sea-industrial .sea-hud-overview{gap:3px}
+  .sea-industrial .sea-hud-command-panel .sea-live-sheet{padding:5px}
+}
+@media(orientation:portrait) and (pointer:coarse){.sea-industrial [data-landscape-control=true]{display:none}}
+@media(prefers-reduced-motion:reduce){.sea-industrial [data-slot=button]:active:not(:disabled){translate:none}}

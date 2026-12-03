@@ -63,3 +63,13 @@ it("persists appearance immediately, preserves bindings, resets to hybrid", () =
   refreshed.reset();
   expect(refreshed.getSnapshot().appearance).toEqual(before.appearance);
 });
+
+it("persists UI audio without changing appearance or controls", () => {
+  const storage = memoryStorage(); const store = new GameSettingsStore(storage);
+  const before = store.getSnapshot();
+  store.update({...before,uiAudio:{enabled:true,volume:.45}});
+  const restored = new GameSettingsStore(storage).getSnapshot();
+  expect(restored.uiAudio).toEqual({enabled:true,volume:.45});
+  expect(restored.appearance).toEqual(before.appearance);
+  expect(restored.controls).toEqual(before.controls);
+});

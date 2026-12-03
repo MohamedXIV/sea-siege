@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getHudSelectionLabel, type HudSelection } from "../src/components/hud/hud-selection";
+import { getHudSelectionLabel, hudSelectionKey, type HudSelection } from "../src/components/hud/hud-selection";
 import type { SpacetimeClientState } from "../src/network/spacetime-client";
 
 function stateWith(overrides: Partial<SpacetimeClientState>): SpacetimeClientState {
@@ -57,4 +57,13 @@ describe("compact selection status", () => {
     });
     expect(getHudSelectionLabel({ type: "structure", id: 22n }, state)).toBe("No selection");
   });
+});
+
+it("context identity is stable across HP and position updates, changes for live selected IDs, and clears on reconnect", () => {
+  const selection: HudSelection = {type:"ship",id:3n,shipIds:[3n,4n]};
+  const ships = [{id:3n,kind:"scout",hp:65},{id:4n,kind:"gunboat",hp:140}] as SpacetimeClientState["myShips"];
+  expect(hudSelectionKey(selection,stateWith({myShips:ships}))).toBe("ship:3,4");
+  expect(hudSelectionKey(selection,stateWith({myShips:[{...ships[0],hp:12},ships[1]]}))).toBe("ship:3,4");
+  expect(hudSelectionKey(selection,stateWith({myShips:[ships[0]]}))).toBe("ship:3");
+  expect(hudSelectionKey(selection,stateWith({myShips:ships,status:"reconnecting"}))).toBeNull();
 });

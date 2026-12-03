@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Anchor, Compass, Menu, LocateFixed, SlidersHorizontal, Crosshair, Plus, Minus, Settings2 } from "lucide-react";
+import { Anchor, Compass, Menu, LocateFixed, Crosshair, Plus, Minus, Settings2 } from "lucide-react";
 import {
   FOCUS_ENEMY_EVENT, FOCUS_HOME_EVENT,
   GEMINI_SELECTION_EVENT,
@@ -29,8 +29,6 @@ interface MatchHudProps {
 /** Match overlays render real server state; Phaser remains the battlefield owner. */
 export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
   const settings = useGameSettings();
-  // Keep the full desktop command dock; give small screens their battlefield back.
-  const [mobileCommandsOpen, setMobileCommandsOpen] = useState(false);
   const [mobileOrderArmed, setMobileOrderArmed] = useState(false);
   const [buildKindActive, setBuildKindActive] = useState(false);
   const [selected, setSelected] = useState<HudSelection>(null);
@@ -41,7 +39,13 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
     window.addEventListener(GEMINI_SELECTION_EVENT, onSelection);
     return () => window.removeEventListener(GEMINI_SELECTION_EVENT, onSelection);
   }, []);
-  useEffect(() => { setSelected(null); }, [state.activeMatchId]);
+  useEffect(() => { setSelected(null); setMobileOrderArmed(false); setBuildKindActive(false); }, [state.activeMatchId]);
+  useEffect(() => {
+    const portrait = window.matchMedia("(orientation:portrait) and (pointer:coarse)");
+    const reset = () => { if (portrait.matches) window.dispatchEvent(new Event(HUD_RESET_INTERACTION_EVENT)); };
+    reset(); portrait.addEventListener("change", reset);
+    return () => portrait.removeEventListener("change", reset);
+  }, []);
   useEffect(() => {
     const onBuild = (event: Event) => {
       setBuildKindActive((event as CustomEvent<{ kind?: string | null }>).detail?.kind != null);
@@ -75,7 +79,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
         <div className="sea-hud-panel pointer-events-auto flex items-center gap-2 px-3 py-1.5">
           <Anchor className="size-4 text-cyan-300" aria-hidden="true" />
           <div>
-            <div className="font-mono text-xs font-black tracking-widest">SEA SIEGE</div>
+            <div className="sea-printed-label text-xs font-black tracking-widest">SEA SIEGE</div>
             <div className="hidden text-[10px] text-slate-300 sm:block">
               Match #{match.id.toString()} · Slot {state.myMembership?.slot ?? "—"}
             </div>
@@ -84,7 +88,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
         <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 lg:gap-2">
           <MatchClock match={match} />
           <Button size="sm" variant="outline" type="button"
-            aria-pressed={mobileOrderArmed} data-command="move"
+            aria-pressed={mobileOrderArmed} data-command="move" data-landscape-control="true" data-ui-sfx="select"
             aria-label={mobileOrderArmed ? "Cancel target order" : "Order selected ships: then tap a destination or enemy"}
             disabled={!canOrder && !mobileOrderArmed}
             className={`sea-hud-touch-button lg:hidden ${mobileOrderArmed
@@ -97,7 +101,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
             {mobileOrderArmed ? "Tap target" : "Order"}
           </Button>
           <Button size="sm" variant="outline" type="button"
-            aria-label="Zoom out"
+            aria-label="Zoom out" data-landscape-control="true"
             className="sea-hud-touch-button lg:hidden border-sky-700 bg-slate-950/90 text-sky-200"
             onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_ZOOM_EVENT, {
               detail: { direction: "out" },
@@ -105,20 +109,12 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
             <Minus className="size-4" aria-hidden="true" />
           </Button>
           <Button size="sm" variant="outline" type="button"
-            aria-label="Zoom in"
+            aria-label="Zoom in" data-landscape-control="true"
             className="sea-hud-touch-button lg:hidden border-sky-700 bg-slate-950/90 text-sky-200"
             onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_ZOOM_EVENT, {
               detail: { direction: "in" },
             }))}>
             <Plus className="size-4" aria-hidden="true" />
-          </Button>
-          <Button size="sm" variant="outline" type="button"
-            className="sea-hud-touch-button border-sky-700 bg-slate-950/90 text-sky-200 lg:hidden"
-            aria-controls="sea-command-dock"
-            aria-expanded={mobileCommandsOpen} aria-pressed={mobileCommandsOpen}
-            onClick={() => setMobileCommandsOpen(open => !open)}>
-            <SlidersHorizontal className="size-4" aria-hidden="true" />
-            {mobileCommandsOpen ? "Hide commands" : "Commands"}
           </Button>
           <div
             role="status"
@@ -171,20 +167,20 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
           <div className="sea-hud-panel sea-hud-command-panel pointer-events-auto w-full max-w-2xl overflow-y-auto p-2.5 lg:p-3">
             <div className="flex items-center justify-between gap-2 border-b border-slate-700/70 pb-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-cyan-200">
               <span className="sea-printed-label">Command Deck</span>
-              <span className="text-slate-400 lg:hidden">{mobileCommandsOpen ? "Expanded" : "Commands hidden"}</span>
+              <span className="text-slate-300"> {getHudSelectionLabel(selected, state)}</span>
             </div>
             <div id="sea-command-dock" role="region" aria-label="Fleet and construction commands"
-              className={mobileCommandsOpen ? "block" : "hidden lg:block"}>
-              <GeminiCommandDock state={state} selected={selected} />
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/60 pt-2 text-[11px] text-slate-300">
-                <div className="space-y-1">
+              className="block">
+              <GeminiCommandDock key={match.id.toString()} state={state} selected={selected} />
+              <div className="sea-deck-navigation mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/60 pt-2 text-[11px] text-slate-300">
+                <details className="min-w-0 flex-1"><summary className="cursor-pointer sea-printed-label">Controls</summary><div className="space-y-1">
                   <span className="flex items-center gap-1">
                     <Compass className="size-3 text-cyan-300" />
                     <span className="hidden lg:inline">LMB select / drag to box-select · RMB move · RMB enemy attack</span>
                     <span className="lg:hidden">Tap ship to select · Order then tap target · Drag sea to pan</span>
                   </span>
                   <div>Drag empty sea to deselect · {formatKeyBinding(settings.controls.keybindings.cancelWorldAction)}{settings.controls.keybindings.cancelWorldAction.code === "Escape" ? "" : "/Esc"}/RMB cancel build · {formatKeyBinding(settings.controls.keybindings.focusEnemy)} enemy · {formatKeyBinding(settings.controls.keybindings.focusHome)} home</div>
-                </div>
+                </div></details>
                 <div className="flex items-center gap-1">
                   <Button size="sm" variant="outline" className="min-h-9 border-slate-700 text-xs"
                     onClick={() => window.dispatchEvent(new Event(FOCUS_HOME_EVENT))}>

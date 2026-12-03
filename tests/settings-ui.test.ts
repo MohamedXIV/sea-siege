@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { AppearanceSettings } from "../src/components/AppearanceSettings";
 import { KeybindingEditor } from "../src/components/KeybindingEditor";
 import { restoreSettingsOpenerFocus } from "../src/components/GameSettingsDialog";
 import { DEFAULT_GAME_SETTINGS } from "../src/settings/game-settings";
@@ -44,4 +45,10 @@ describe("player-facing controls settings", () => {
     restoreSettingsOpenerFocus(gone, null, results);
     expect(resultFocus).toHaveBeenCalledOnce();
   });
+});
+
+it("offers real appearance choices with approved defaults and local reset", () => {
+  const html=renderToStaticMarkup(createElement(AppearanceSettings,{value:DEFAULT_GAME_SETTINGS.appearance,onChange:()=>{}}));
+  for(const label of ["Metal surface","Icon finish","Typeface","Surface wear","Reset appearance","Hybrid","Engraved","Painted"]) expect(html).toContain(label);
+  expect(html).toContain('value="hybrid" selected=""');
 });

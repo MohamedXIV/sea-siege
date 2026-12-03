@@ -1,5 +1,6 @@
-import { Anchor, CircleX, Factory, Hammer, Pickaxe, Shield } from "lucide-react";
+import { CircleX, Factory, Hammer, Pickaxe, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EntityArt } from "@/ui-playground/PixelArt";
 import { spacetimeClient, type SpacetimeClientState } from "@/network/spacetime-client";
 import type { GeminiBattleStructure } from "@/module_bindings/types";
 import { buildingInfo, buildingMaxHp } from "@/game/buildings/building-info";
@@ -183,10 +184,10 @@ export function BuildingInspector({
                   const rule = ECONOMY_RULES.ships[kind];
                   return (
                     <Button key={kind} size="sm" variant="outline" data-command="build"
-                      className="h-auto min-h-10 flex-col items-start border-slate-700 px-2 py-1 text-[11px]"
+                      className="sea-live-entity h-auto min-h-11 flex-col items-center border-slate-700 px-2 py-1 text-[11px]"
                       disabled={pending || !online || queueFull || iron < rule.cost}
                       onClick={() => void perform(() => spacetimeClient.enqueueShip(building.id, kind))}>
-                      <span><Anchor className="mr-1 inline size-3" />{kind.toUpperCase()}</span>
+                      <span className="sea-art-well"><EntityArt kind={kind}/></span><span className="sea-entity-name">{kind.toUpperCase()}</span>
                       <span className="text-amber-300">{rule.cost} Iron · {rule.buildMs / 1000}s</span>
                     </Button>
                   );

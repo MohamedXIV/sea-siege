@@ -1,11 +1,14 @@
 import { DEFAULT_APPEARANCE, sanitizeAppearance, type AppearancePreferences } from "./appearance";
 import { DEFAULT_KEYBINDINGS, GAME_ACTION_IDS, keyBindingProblem, type GameActionId, type KeyBinding } from "./input-actions";
 
+import { DEFAULT_UI_AUDIO, sanitizeUiAudio, type UiAudioPreferences } from "./ui-audio";
+
 export type ReducedMotionPreference = "system" | "on" | "off";
 export type UiScale = 1 | 1.25 | 1.5;
 export interface GameSettingsV1 {
   version: 1;
   appearance: AppearancePreferences;
+  uiAudio: UiAudioPreferences;
   controls: { keybindings: Record<GameActionId, KeyBinding>; zoomSensitivity: number };
   accessibility: { uiScale: UiScale; highContrast: boolean; reducedMotion: ReducedMotionPreference };
 }
@@ -14,6 +17,7 @@ export const GAME_ZOOM_SENSITIVITY_RANGE = { min: 0.5, max: 2 } as const;
 export const DEFAULT_GAME_SETTINGS: Readonly<GameSettingsV1> = {
   version: 1,
   appearance: { ...DEFAULT_APPEARANCE },
+  uiAudio: { ...DEFAULT_UI_AUDIO },
   controls: { keybindings: { focusHome: DEFAULT_KEYBINDINGS.focusHome,
     focusEnemy: DEFAULT_KEYBINDINGS.focusEnemy,
     cancelWorldAction: DEFAULT_KEYBINDINGS.cancelWorldAction }, zoomSensitivity: 1 },
@@ -69,6 +73,6 @@ export function sanitizeGameSettings(raw: unknown): GameSettingsV1 {
   const uiScale: UiScale = accessibility.uiScale === 1.25 || accessibility.uiScale === 1.5 ? accessibility.uiScale : 1;
   const reducedMotion: ReducedMotionPreference = accessibility.reducedMotion === "on" || accessibility.reducedMotion === "off"
     ? accessibility.reducedMotion : "system";
-  return { version: 1, appearance: sanitizeAppearance(source.appearance), controls: { keybindings, zoomSensitivity: zoom }, accessibility: {
+  return { version: 1, appearance: sanitizeAppearance(source.appearance), uiAudio: sanitizeUiAudio(source.uiAudio), controls: { keybindings, zoomSensitivity: zoom }, accessibility: {
     uiScale, highContrast: accessibility.highContrast === true, reducedMotion } };
 }

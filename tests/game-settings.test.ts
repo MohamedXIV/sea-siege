@@ -92,3 +92,9 @@ describe("appearance preferences", () => {
     expect(sanitizeGameSettings({version:1,appearance:{wear:NaN,material:[],iconTreatment:"invalid"}}).appearance).toEqual(DEFAULT_APPEARANCE);
   });
 });
+
+it("defaults UI audio off for old settings and validates volume", () => {
+  expect(sanitizeGameSettings({version:1}).uiAudio).toEqual({enabled:false,volume:.3});
+  expect(sanitizeGameSettings({version:1,uiAudio:{enabled:true,volume:2}}).uiAudio).toEqual({enabled:true,volume:1});
+  expect(sanitizeGameSettings({version:1,uiAudio:{enabled:"yes",volume:NaN}}).uiAudio).toEqual({enabled:false,volume:.3});
+});

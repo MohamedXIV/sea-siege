@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { motionVariables } from "../ui-playground/motion-tokens.ts";
 
 export const MATERIAL_PRESETS = [
   { id: "mixed", label: "Mixed metals", description: "Gunmetal plates, brushed frames and raw steel accents." },
@@ -45,5 +46,5 @@ export function sanitizeAppearance(raw: unknown): AppearancePreferences {
 }
 export function appearanceAttributes(preferences: AppearancePreferences) {
   return { "data-material": preferences.material, "data-typeface": preferences.typeface,
-    "data-icon-treatment": preferences.iconTreatment, style: appearanceVariables(preferences.wear) };
+    "data-icon-treatment": preferences.iconTreatment, style: { ...appearanceVariables(preferences.wear), ...motionVariables() } };
 }
