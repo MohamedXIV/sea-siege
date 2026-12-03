@@ -51,3 +51,15 @@ describe("shared settings store", () => {
     expect(new GameSettingsStore(storage).getSnapshot().controls.keybindings.focusHome.code).toBe("KeyE");
   });
 });
+
+it("persists appearance immediately, preserves bindings, resets to hybrid", () => {
+  const storage = memoryStorage();
+  const store = new GameSettingsStore(storage);
+  const before = store.getSnapshot();
+  store.update({...before,appearance:{material:"brushed",typeface:"chakra",iconTreatment:"painted",wear:80}});
+  const refreshed = new GameSettingsStore(storage);
+  expect(refreshed.getSnapshot().appearance).toEqual({material:"brushed",typeface:"chakra",iconTreatment:"painted",wear:80});
+  expect(refreshed.getSnapshot().controls).toEqual(before.controls);
+  refreshed.reset();
+  expect(refreshed.getSnapshot().appearance).toEqual(before.appearance);
+});

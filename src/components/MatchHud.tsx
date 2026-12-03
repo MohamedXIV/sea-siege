@@ -17,6 +17,7 @@ import { MatchClock } from "@/components/MatchClock";
 import { CommandFeedback } from "@/components/CommandFeedback";
 import type { SpacetimeClientState } from "@/network/spacetime-client";
 import { useGameSettings } from "@/settings/use-game-settings";
+import { appearanceAttributes } from "@/settings/appearance";
 import { formatKeyBinding } from "@/settings/keybindings";
 
 interface MatchHudProps {
@@ -69,7 +70,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
     state.status === "disconnected" ? "Offline" : "Reconnecting";
 
   return (
-    <div data-game-ui="true" data-game-hud="true" className="sea-hud-root pointer-events-none absolute inset-0 z-10 flex flex-col text-slate-100">
+    <div data-game-ui="true" data-game-hud="true" {...appearanceAttributes(settings.appearance)} data-high-contrast={settings.accessibility.highContrast} data-reduced-motion={settings.accessibility.reducedMotion} className="sea-industrial sea-hud-root pointer-events-none absolute inset-0 z-10 flex flex-col text-slate-100">
       <header className="sea-safe-top sea-hud-header flex flex-wrap items-center justify-between gap-2 p-2 lg:gap-3 lg:p-3">
         <div className="sea-hud-panel pointer-events-auto flex items-center gap-2 px-3 py-1.5">
           <Anchor className="size-4 text-cyan-300" aria-hidden="true" />
@@ -83,7 +84,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
         <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 lg:gap-2">
           <MatchClock match={match} />
           <Button size="sm" variant="outline" type="button"
-            aria-pressed={mobileOrderArmed}
+            aria-pressed={mobileOrderArmed} data-command="move"
             aria-label={mobileOrderArmed ? "Cancel target order" : "Order selected ships: then tap a destination or enemy"}
             disabled={!canOrder && !mobileOrderArmed}
             className={`sea-hud-touch-button lg:hidden ${mobileOrderArmed
@@ -114,7 +115,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
           <Button size="sm" variant="outline" type="button"
             className="sea-hud-touch-button border-sky-700 bg-slate-950/90 text-sky-200 lg:hidden"
             aria-controls="sea-command-dock"
-            aria-expanded={mobileCommandsOpen}
+            aria-expanded={mobileCommandsOpen} aria-pressed={mobileCommandsOpen}
             onClick={() => setMobileCommandsOpen(open => !open)}>
             <SlidersHorizontal className="size-4" aria-hidden="true" />
             {mobileCommandsOpen ? "Hide commands" : "Commands"}
@@ -155,6 +156,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
         <HudOverview summary={summary} selectionLabel={getHudSelectionLabel(selected, state)} />
       </div>
 
+      <div className="sea-rotate-notice pointer-events-auto" role="status">Rotate your device to landscape to play Sea Siege. Settings and menu remain available.</div>
       <div className="sea-hud-field relative flex min-h-0 flex-1 flex-col">
         <CommandFeedback />
         <TacticalOverview state={state} />
@@ -168,7 +170,7 @@ export function MatchHud({ state, onMenu, onSettings }: MatchHudProps) {
 
           <div className="sea-hud-panel sea-hud-command-panel pointer-events-auto w-full max-w-2xl overflow-y-auto p-2.5 lg:p-3">
             <div className="flex items-center justify-between gap-2 border-b border-slate-700/70 pb-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-cyan-200">
-              <span>Command Deck</span>
+              <span className="sea-printed-label">Command Deck</span>
               <span className="text-slate-400 lg:hidden">{mobileCommandsOpen ? "Expanded" : "Commands hidden"}</span>
             </div>
             <div id="sea-command-dock" role="region" aria-label="Fleet and construction commands"

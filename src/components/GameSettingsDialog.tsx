@@ -7,6 +7,8 @@ import { DEFAULT_KEYBINDINGS, type GameActionId, type KeyBinding } from "@/setti
 import { rebindAction, type RebindResult } from "@/settings/keybindings";
 import { gameSettingsStore } from "@/settings/settings-store";
 import { useGameSettings } from "@/settings/use-game-settings";
+import { appearanceAttributes } from "@/settings/appearance";
+import { AppearanceSettings } from "@/components/AppearanceSettings";
 
 interface GameSettingsDialogProps {
   open: boolean;
@@ -37,7 +39,7 @@ export function GameSettingsDialog({ open, onOpenChange, returnFocusTo }: GameSe
   }, []);
 
   return <Dialog open={open} onOpenChange={next => { if (!next) setNotice(null); onOpenChange(next); }}>
-    <DialogContent data-game-ui="true" data-game-settings-dialog="true" aria-label="Game settings"
+    <DialogContent className="sea-industrial" {...appearanceAttributes(settings.appearance)} data-high-contrast={settings.accessibility.highContrast} data-reduced-motion={settings.accessibility.reducedMotion} data-game-ui="true" data-game-settings-dialog="true" aria-label="Game settings"
       onCloseAutoFocus={event => {
         event.preventDefault();
         restoreSettingsOpenerFocus(returnFocusTo,
@@ -52,6 +54,9 @@ export function GameSettingsDialog({ open, onOpenChange, returnFocusTo }: GameSe
         <h2 className="text-sm font-semibold uppercase tracking-wide text-cyan-200">Desktop controls</h2>
         <KeybindingEditor settings={settings} onRebind={onRebind} onResetAction={onResetAction} />
       </section>
+      <AppearanceSettings value={settings.appearance} onChange={appearance => {
+        gameSettingsStore.update({ ...gameSettingsStore.getSnapshot(), appearance });
+      }} />
       {notice && <p role="alert" className="text-sm text-amber-300">{notice}</p>}
       <DialogFooter>
         <Button variant="outline" type="button" onClick={() => {

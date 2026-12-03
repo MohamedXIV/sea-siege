@@ -1,0 +1,99 @@
+/* Production adapter. Shared material and icon tokens come from the reviewed lab CSS.
+   Keep authorized view models, world events, and existing HUD layout intact. */
+.sea-industrial{
+  --sea-ink:#e1dfd5;
+  --sea-muted-ink:#bfc8c9;
+  --sea-hud-focus:#a1eaff;
+  --sea-hud-border:var(--ss-frame-mid);
+  --sea-hud-border-muted:var(--ss-frame-low);
+  --sea-hud-inset:#17232c;
+  --ss-pigment:#b4c2c5;
+  color:var(--sea-ink);
+}
+.sea-industrial :is(.sea-hud-panel,.sea-hud-overview),
+.sea-industrial[data-game-settings-dialog]{
+  isolation:isolate;
+  border:3px solid transparent;
+  border-radius:4px;
+  background:linear-gradient(175deg,var(--ss-plate-top),var(--ss-plate-mid) 30%,var(--ss-plate-bottom)) padding-box,
+    linear-gradient(145deg,var(--ss-frame-high),var(--ss-frame-mid) 40%,var(--ss-frame-low) 86%,var(--ss-frame-mid)) border-box;
+  box-shadow:inset 0 0 0 1px #090e14,inset 0 2px #d7e2e328,inset 0 -2px #070d14,0 3px 0 #050b12,0 5px 10px #03091080;
+}
+.sea-industrial :is(.sea-hud-panel:not(.sea-hud-minimap),.sea-hud-overview){position:relative}
+.sea-industrial :is(.sea-hud-panel,.sea-hud-overview)::before,
+.sea-industrial[data-game-settings-dialog]::before{
+  content:"";position:absolute;inset:3px;z-index:-1;
+  background:url("../../ui-playground/assets/steel-wear.svg") repeat;
+  opacity:calc(var(--ss-grain-strength) + var(--ss-wear,.35)*.42);
+  pointer-events:none;
+}
+.sea-industrial :is(.sea-printed-label,h2,[data-slot=dialog-title]){
+  font-family:var(--ss-title-font);font-weight:700;letter-spacing:.065em;
+  color:var(--sea-ink);text-shadow:0 1px #10171d;
+}
+.sea-industrial :is(.sea-reading,[role=timer],.sea-hud-selection){
+  font-family:var(--ss-number-font);font-weight:600;
+}
+.sea-industrial [data-slot=button],.sea-industrial .sea-appearance-sample{
+  isolation:isolate;position:relative;border:1px solid var(--ss-frame-mid);
+  border-top-color:var(--ss-frame-high);border-bottom-color:#0a1219;
+  border-radius:3px;background:var(--ss-button-fill);color:var(--sea-ink);
+  font-family:var(--ss-title-font);font-weight:700;letter-spacing:.035em;
+  box-shadow:inset 0 0 0 2px #10182080,inset 0 3px #e5edf01c,inset 0 -3px #080e15,0 2px #060c13;
+  text-shadow:0 1px #0a121a;
+  transition:background-color 120ms,border-color 120ms,box-shadow 70ms;
+}
+.sea-industrial [data-slot=button]::before{
+  content:"";position:absolute;inset:4px;z-index:-1;pointer-events:none;
+  background:url("../../ui-playground/assets/steel-wear.svg") repeat;
+  opacity:calc(.035 + var(--ss-wear,.35)*.22);
+}
+@media(hover:hover) and (pointer:fine){
+  .sea-industrial [data-slot=button]:hover:not(:disabled):not([aria-pressed=true]){background:var(--ss-button-hover);border-top-color:var(--ss-frame-high)}
+}
+.sea-industrial [data-slot=button][aria-pressed=true]{
+  border-color:#c6aa70;background:var(--ss-button-active);
+  box-shadow:inset 0 0 0 2px #0b121b,inset 0 -4px #c7a66b,0 2px #060c13;
+}
+.sea-industrial [data-slot=button]:active:not(:disabled){box-shadow:inset 0 2px 4px #050b12,inset 0 0 0 2px #0a111b}
+.sea-industrial [data-slot=button]:disabled{background:#253038;border-color:#64717a;color:#b0bcc4;opacity:.8;box-shadow:none}
+.sea-industrial [data-command=move]{--ss-pigment:#b3c19d}
+.sea-industrial [data-command=build]{--ss-pigment:#adc4c8}
+.sea-industrial [data-command=harvest]{--ss-pigment:#cdb987}
+.sea-industrial .sea-stop-icon{--ss-pigment:#bea7a0}
+.sea-industrial :is([data-slot=button],.sea-appearance-sample) svg{
+  stroke-width:2.35;stroke-linecap:square;stroke-linejoin:miter;
+  color:var(--ss-icon-rest,var(--ss-pigment));filter:var(--ss-icon-rest-relief);
+  opacity:var(--ss-icon-rest-opacity);mask-image:var(--ss-icon-rest-mask);
+  mask-size:100% 100%;mask-repeat:no-repeat;
+}
+.sea-industrial [data-slot=button][aria-pressed=true] svg{
+  color:var(--ss-icon-active,var(--ss-pigment));filter:var(--ss-icon-active-relief);
+  opacity:var(--ss-icon-active-opacity);mask-image:var(--ss-icon-active-mask);
+}
+.sea-industrial [data-slot=button]:disabled svg{color:#909ba0;filter:none;mask-image:none;opacity:1}
+.sea-industrial .sea-appearance-sample{display:inline-flex;align-items:center;gap:8px;padding:8px;font-size:12px}
+.sea-industrial[data-game-settings-dialog] :is(select,input[type=range]){min-height:44px;max-width:100%;accent-color:#c6aa70}
+.sea-industrial[data-game-settings-dialog] select{background:#17232c;border:1px solid var(--ss-frame-high);padding:6px;color:#eff6fa;border-radius:2px}
+.sea-industrial[data-game-settings-dialog] [data-slot=dialog-close]{min-width:44px;min-height:44px}
+.sea-industrial :is(button,select,input):focus-visible{outline:2px solid #a1eaff;outline-offset:2px}
+.sea-industrial[data-reduced-motion=on] *{transition:none!important;animation:none!important}
+.sea-industrial[data-high-contrast=true] :is(.sea-hud-panel,.sea-hud-overview,[data-slot=button]),
+.sea-industrial[data-high-contrast=true][data-game-settings-dialog]{background:#111a22;border:2px solid #e1edf3;color:#fff}
+.sea-industrial[data-high-contrast=true] [data-slot=button][aria-pressed=true]{border-color:#ffda7d;box-shadow:inset 0 -3px #ffda7d}
+.sea-industrial[data-high-contrast=true] :is(.sea-hud-panel,.sea-hud-overview,[data-slot=button])::before,
+.sea-industrial[data-high-contrast=true][data-game-settings-dialog]::before{display:none}
+.sea-industrial[data-high-contrast=true] :is([data-slot=button],.sea-appearance-sample) svg{filter:none;mask-image:none;color:currentColor;opacity:1}
+.sea-rotate-notice{display:none}
+@media (orientation:portrait) and (pointer:coarse){
+  .sea-industrial.sea-hud-root .sea-hud-field,.sea-industrial.sea-hud-root .sea-hud-glance{display:none}
+  .sea-industrial .sea-rotate-notice{display:grid;flex:1;place-content:center;text-align:center;padding:24px;background:#101b23eb;font-family:var(--ss-title-font);font-weight:700}
+}
+@media(max-height:520px) and (max-width:1023px){
+  .sea-industrial :is(.sea-hud-panel,.sea-hud-overview){border-width:2px}
+  .sea-industrial .sea-hud-command-panel [data-slot=button]{white-space:normal}
+}
+@media(forced-colors:active){
+  .sea-industrial :is([data-slot=button],.sea-appearance-sample) svg{filter:none;mask-image:none;opacity:1;color:ButtonText}
+  .sea-industrial [data-slot=button][aria-pressed=true]{outline:2px solid Highlight}
+}

@@ -1,4 +1,7 @@
 import { useRef, useState } from "react";
+import "@/ui-playground/materials.css";
+import "@/ui-playground/control-plates.css";
+import "@/components/hud/industrial-hud.css";
 import { Anchor, Settings2, Waves } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameSettingsDialog } from "@/components/GameSettingsDialog";

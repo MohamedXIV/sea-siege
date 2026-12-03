@@ -138,7 +138,7 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
     <div className="mt-3 grid gap-2 border-t border-slate-700 pt-3 lg:grid-cols-[1.2fr_1fr]">
       <section>
         <div className="mb-2 flex items-center justify-between text-xs">
-          <span className="flex items-center gap-1.5 font-bold text-sky-300">
+          <span className="flex items-center gap-1.5 font-bold text-sky-300 sea-printed-label">
             <Hammer className="size-3.5" /> CONSTRUCTION DOCK
           </span>
           {buildKind && (
@@ -152,13 +152,13 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
             const cost = CONSTRUCTION_RULES.definitions[kind].cost;
             return (
               <Button
-                key={kind} size="sm"
+                key={kind} size="sm" data-command="build" aria-pressed={buildKind === kind}
                 variant={buildKind === kind ? "default" : "outline"}
                 disabled={pending || salvage < cost}
                 onClick={() => beginBuild(buildKind === kind ? null : kind)}
                 className="h-auto min-h-9 flex-col items-start gap-0.5 border-slate-700 p-1.5 text-left text-[10px]"
               >
-                <span className="max-w-full truncate font-semibold">{label}</span>
+                <span className="flex max-w-full items-center gap-1 font-semibold"><Hammer className="size-3 shrink-0" aria-hidden="true"/><span className="truncate">{label}</span></span>
                 <span className="font-mono text-amber-300">{cost} Iron</span>
               </Button>
             );
@@ -177,7 +177,7 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
       </section>
 
       <section className="min-w-0 max-h-[42svh] overflow-y-auto pr-1">
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-sky-300">
+        <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-sky-300 sea-printed-label">
           <Crosshair className="size-3.5" /> TACTICAL COMMAND
         </div>
         {selectedShips.length > 1 ? (
@@ -197,7 +197,7 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
                 if (failures.length) throw new Error(`${failures.length} stop orders were rejected`);
               })}
               className="border-slate-700 text-xs text-rose-300">
-              <CircleStop className="size-3" /> Stop selected fleet
+              <CircleStop className="size-3 sea-stop-icon" aria-hidden="true" /> Stop selected fleet
             </Button>
             <p className="text-[10px] text-slate-400">
               Right-click an enemy ship or building to attack. Right-click water
@@ -215,7 +215,7 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
             )}
             <div className="flex flex-wrap gap-1.5">
               {(["iron", "oil", "alloy", "isotope"] as const).map(kind => (
-                <Button key={kind} size="sm" variant="outline"
+                <Button key={kind} size="sm" variant="outline" data-command="harvest"
                   disabled={pending || ECONOMY_RULES.ships[selectedShip.kind as keyof typeof ECONOMY_RULES.ships]?.harvestPerSecond === 0}
                   onClick={() => harvestNearest(kind)}
                   className="h-7 border-slate-700 px-2 text-[11px]"
@@ -229,7 +229,7 @@ export function GeminiCommandDock({ state, selected }: { state: SpacetimeClientS
               <Button size="sm" variant="outline" disabled={pending}
                 onClick={() => void perform(() => spacetimeClient.stopShip(selectedShip.id))}
                 className="border-slate-700 text-xs text-rose-300">
-                <CircleStop className="size-3" /> Stop
+                <CircleStop className="size-3 sea-stop-icon" aria-hidden="true" /> Stop
               </Button>
             </div>
             <p className="text-[10px] text-slate-400">Right-click an enemy ship or building to attack. Pick a material to approach or gather; combat stays available.</p>

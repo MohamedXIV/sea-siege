@@ -18,7 +18,7 @@ export function MaterialInventory({ summary }: { summary: HudSummary }) {
               <span className="truncate">{resource.name}</span>
             </div>
             <div data-resource-amount={amount ?? "unknown"}
-              className="mt-0.5 truncate font-mono text-sm font-bold tabular-nums text-slate-50">
+              className="sea-reading mt-0.5 truncate font-mono text-sm font-bold tabular-nums text-slate-50">
               {amount === null ? "—" : amount.toLocaleString("en-US")}
             </div>
           </div>

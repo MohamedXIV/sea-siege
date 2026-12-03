@@ -3,14 +3,14 @@
 @font-face{font-family:"SS Chakra Petch";src:url("./assets/fonts/ChakraPetch-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
 @font-face{font-family:"SS IBM Plex Sans";src:url("./assets/fonts/IBMPlexSans-Regular.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}
 @font-face{font-family:"SS IBM Plex Mono";src:url("./assets/fonts/IBMPlexMono-SemiBold.woff2") format("woff2");font-style:normal;font-weight:600;font-display:swap}
-:is(.ss-lab,.ss-preview-dialog){
+:is(.ss-lab,.ss-preview-dialog,.sea-industrial){
   --ss-title-font:"SS Chakra Petch",system-ui,sans-serif;
   --ss-body-font:"SS IBM Plex Sans",system-ui,sans-serif;
   --ss-number-font:"SS IBM Plex Mono",ui-monospace,monospace;
   font-family:var(--ss-body-font);font-variant-numeric:tabular-nums;
 }
-:is(.ss-lab,.ss-preview-dialog)[data-typeface=chakra]{--ss-body-font:"SS Chakra Petch",system-ui,sans-serif}
-:is(.ss-lab,.ss-preview-dialog)[data-typeface=system]{--ss-title-font:system-ui,sans-serif;--ss-body-font:system-ui,sans-serif;--ss-number-font:ui-monospace,monospace}
+:is(.ss-lab,.ss-preview-dialog,.sea-industrial)[data-typeface=chakra]{--ss-body-font:"SS Chakra Petch",system-ui,sans-serif}
+:is(.ss-lab,.ss-preview-dialog,.sea-industrial)[data-typeface=system]{--ss-title-font:system-ui,sans-serif;--ss-body-font:system-ui,sans-serif;--ss-number-font:ui-monospace,monospace}
 .ss-lab :is(.ss-button,.ss-brand strong,.ss-selection-text>strong,.ss-section-title h2,.ss-queue h3,.ss-specimen-heading,.ss-lab-toolbar strong){font-family:var(--ss-title-font);font-weight:700;letter-spacing:.035em}
 .ss-lab .ss-resource strong,.ss-lab .ss-clock,.ss-lab .ss-specimen-numbers{font-weight:600;font-family:var(--ss-number-font)}
 .ss-lab :is(.ss-muted,.ss-meter span,.ss-entity-card small){line-height:1.3}
@@ -18,7 +18,7 @@
 .ss-preview-dialog [data-slot=dialog-title]{font-family:var(--ss-title-font);font-weight:700}
 .ss-preview-dialog [data-slot=dialog-description]{font-family:var(--ss-body-font)}
 /* Material roles: defaults and per-sample overrides, all inherit wear. */
-:is(.ss-lab,.ss-preview-dialog,.ss-material-sample){
+:is(.ss-lab,.ss-preview-dialog,.ss-material-sample,.sea-industrial){
   --ss-plate-top:#38444f;--ss-plate-mid:#242e38;--ss-plate-bottom:#18232d;
   --ss-frame-high:#a7b4bd;--ss-frame-mid:#596e7a;--ss-frame-low:#26333e;
   --ss-grain-strength:.05;
@@ -26,21 +26,21 @@
   --ss-button-hover:linear-gradient(180deg,#6d7b84,#455661 12%,#344552 60%,#253440);
   --ss-button-active:linear-gradient(180deg,#65583d,#393b3b 25%,#252e36);
 }
-:is(.ss-lab,.ss-preview-dialog,.ss-material-sample)[data-material=gunmetal]{
+:is(.ss-lab,.ss-preview-dialog,.ss-material-sample,.sea-industrial)[data-material=gunmetal]{
   --ss-plate-top:#343d46;--ss-plate-mid:#222d36;--ss-plate-bottom:#121b23;
   --ss-frame-high:#8395a2;--ss-frame-mid:#465865;--ss-frame-low:#1e2932;
   --ss-grain-strength:.035;
   --ss-button-fill:linear-gradient(180deg,#485762,#283641 10%,#1d2934 88%,#101922);
   --ss-button-hover:linear-gradient(180deg,#60717e,#394c59 12%,#283946);
 }
-:is(.ss-lab,.ss-preview-dialog,.ss-material-sample)[data-material=brushed]{
+:is(.ss-lab,.ss-preview-dialog,.ss-material-sample,.sea-industrial)[data-material=brushed]{
   --ss-plate-top:#4b5c65;--ss-plate-mid:#33414b;--ss-plate-bottom:#202c36;
   --ss-frame-high:#d0d9dc;--ss-frame-mid:#879aa4;--ss-frame-low:#44535e;
   --ss-grain-strength:.105;
   --ss-button-fill:linear-gradient(180deg,#7f939e,#465b66 9%,#34454f 58%,#23333c 95%);
   --ss-button-hover:linear-gradient(180deg,#a1b2b8,#596e79 10%,#40545e 85%);
 }
-:is(.ss-lab,.ss-preview-dialog,.ss-material-sample)[data-material=raw]{
+:is(.ss-lab,.ss-preview-dialog,.ss-material-sample,.sea-industrial)[data-material=raw]{
   --ss-plate-top:#575a5d;--ss-plate-mid:#393d40;--ss-plate-bottom:#272c30;
   --ss-frame-high:#d1d1cb;--ss-frame-mid:#888d8d;--ss-frame-low:#454a4c;
   --ss-grain-strength:.075;

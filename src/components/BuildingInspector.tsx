@@ -182,7 +182,7 @@ export function BuildingInspector({
                 {SHIP_TYPES.map(kind => {
                   const rule = ECONOMY_RULES.ships[kind];
                   return (
-                    <Button key={kind} size="sm" variant="outline"
+                    <Button key={kind} size="sm" variant="outline" data-command="build"
                       className="h-auto min-h-10 flex-col items-start border-slate-700 px-2 py-1 text-[11px]"
                       disabled={pending || !online || queueFull || iron < rule.cost}
                       onClick={() => void perform(() => spacetimeClient.enqueueShip(building.id, kind))}>

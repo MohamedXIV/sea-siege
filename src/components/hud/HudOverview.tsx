@@ -34,7 +34,7 @@ export function HudOverview({ summary, selectionLabel }: { summary: HudSummary; 
                 <Icon className="size-3 shrink-0 text-cyan-300" aria-hidden="true" />
                 <span className="truncate">{label}</span>
               </div>
-              <div data-hud-count={count ?? "unknown"} className="font-mono text-sm font-bold tabular-nums text-slate-50">
+              <div data-hud-count={count ?? "unknown"} className="sea-reading font-mono text-sm font-bold tabular-nums text-slate-50">
                 {count === null ? "—" : count.toLocaleString("en-US")}
               </div>
             </div>
