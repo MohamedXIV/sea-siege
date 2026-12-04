@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ConnectionId, TimeDuration, ScheduleAt } from "spacetimedb";
+import { ConnectionId, TimeDuration } from "spacetimedb";
 import { createModuleTestHarness, TestAuth } from "spacetimedb/server/test-utils";
 import spacetimedb, * as moduleExports from "./index";
 import { generateDeterministicWorld } from "./sim/worldgen.ts";
@@ -2356,42 +2356,4 @@ it("Normal bot one-shot wakes at 1s then 3s, rejecting early or consumed schedul
   expect(third.scheduledAt.tag).toBe("Time");
   if(third.scheduledAt.tag!=="Time")throw Error("Expected one-shot");
   expect(third.scheduledAt.value.microsSinceUnixEpoch).toBe(start+5_000_000n);
-});
-
-it("idle Cannon sleeps and a real motion tick wakes it before an enemy reaches firing range",()=>{
-  const {test,bob,matchId,attacker,defender}=newActiveSkirmish();
-  const lane=findOpenWaterLane(test,matchId,20);
-  const core=[...test.db.structure.matchId.filter(matchId)].find(s=>s.ownerSlot===0&&s.kind==="command_core")!;
-  const x=lane.x+2,y=lane.y;
-  // Isolated fixture: only the approaching hull is a hostile contact.
-  test.withReducerTx(TestAuth.internal(),ctx=>{
-    for(const row of [...ctx.db.structure.matchId.filter(matchId)]){
-      if(row.ownerSlot===1)ctx.db.structure.id.delete(row.id);
-    }
-    ctx.db.structure.insert({...core,id:0n,kind:"cannon",channel:"superstructure",
-      gridX:x,gridY:y,width:1,height:1,hp:460,turretAngleDeg:0,lastFiredAtUs:-1n,
-      complete:true,connected:true});
-    ctx.db.ship.id.update({...attacker,x:x-1.5,y:y+.5});
-    ctx.db.ship.id.update({...defender,x:x+12.5,y:y+.5,hullAngleDeg:180});
-    ctx.db.combatSchedule.insert({scheduledId:0n,matchId,
-      scheduledAt:ScheduleAt.interval(100_000n),lastTickAt:ctx.timestamp});
-  });
-  advanceCombatTick(test);
-  expect(test.db.combatSchedule.count()).toBe(0n);
-  test.clock.advance(TimeDuration.fromMillis(1000));
-  const economy=[...test.db.economySchedule.matchId.filter(matchId)][0]!;
-  test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.advanceEconomy(ctx,{arg:economy}));
-  expect(test.db.combatSchedule.count()).toBe(0n);
-  test.withReducerTx(bob,ctx=>moduleExports.issueShipOrder(ctx,{shipId:defender.id,
-    targetX:x+5.5,targetY:y+.5}));
-  for(let k=0;k<30&&test.db.combatSchedule.count()===0n;k++){
-    test.clock.advance(TimeDuration.fromMillis(100));
-    const motion=[...test.db.motionSchedule.matchId.filter(matchId)][0];
-    if(!motion)break;
-    test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.advanceMatchSimulation(ctx,{arg:motion}));
-  }
-  expect(test.db.combatSchedule.count()).toBe(1n);
-  const ship=test.db.ship.id.find(defender.id)!;
-  expect(Math.hypot(ship.x-x-.5,ship.y-y-.5)).toBeGreaterThan(8.5);
-  expect(test.db.projectile.count()).toBe(0n);
 });

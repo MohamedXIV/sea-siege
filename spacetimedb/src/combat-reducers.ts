@@ -20,7 +20,6 @@ import { dispatchMovement } from "./sim/world-command-dispatch.ts";
 import { createThreatRouting, type CellPenalty } from "./sim/bot-threat-navigation.ts";
 import { mayControlFaction } from "./sim/faction-ownership.ts";
 import { chooseDefenseTarget } from "./sim/defense-targeting.ts";
-import { hasPotentialCannonContact } from "./sim/combat-activity.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
 
 
@@ -71,8 +70,10 @@ export const aimWeapon = spacetimedb.reducer(
       upsertAim: (type,id,angle) => {
         const current = Array.from(ctx.db.turretAim.matchId.filter(matchId))
           .find(row => row.sourceType === type && row.sourceId === id);
-        if (current) ctx.db.turretAim.id.update({ ...current, desiredAngleDeg: angle });
-        else ctx.db.turretAim.insert({
+        if(current){
+          if(current.desiredAngleDeg!==angle)
+            ctx.db.turretAim.id.update({...current,desiredAngleDeg:angle});
+        }else ctx.db.turretAim.insert({
           id: 0n, matchId, sourceType: type, sourceId: id, desiredAngleDeg: angle,
         });
       },
@@ -805,12 +806,8 @@ export const advanceCombat = spacetimedb.reducer(
     const pendingAim = Array.from(ctx.db.turretAim.matchId.filter(timer.matchId)).length;
     const pendingAttacks = Array.from(ctx.db.attackOrder.matchId.filter(timer.matchId)).length;
     const pendingImpacts = Array.from(ctx.db.combatImpact.matchId.filter(timer.matchId)).length;
-    // Re-read geometry after lethal damage; never sleep active combat.
-    const idle=remaining===0&&pendingAim===0&&pendingAttacks===0&&pendingImpacts===0;
-    const keepDefense=idle&&activeCannons.length>0&&hasPotentialCannonContact(
-      [...ctx.db.structure.matchId.filter(timer.matchId)],
-      [...ctx.db.ship.matchId.filter(timer.matchId)]);
-    if(idle&&!keepDefense)
+    if (remaining === 0 && pendingAim === 0 && pendingAttacks === 0 &&
+        installedCannons.length === 0 && pendingImpacts === 0)
       ctx.db.combatSchedule.scheduledId.delete(timer.scheduledId);
     else ctx.db.combatSchedule.scheduledId.update({
       ...timer, lastTickAt: ctx.timestamp,

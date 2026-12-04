@@ -15,7 +15,6 @@ import { ADVANCED_RESOURCE_KINDS, materialBalanceKey } from "./sim/materials.ts"
 import { ECONOMY_RULES, creditSalvage, shipDefinition } from "./sim/economy.ts";
 import { BOT_RULES } from "./sim/bot-policy.ts";
 import { COMBAT_RULES } from "./sim/combat.ts";
-import { wakeCannonCombat } from "./combat-wake.ts";
 import { dispatchMovement, dispatchConstruction } from "./sim/world-command-dispatch.ts";
 import { planBoxConstruction } from "./sim/box-construction.ts";
 import { nextWorkshopUpgrade } from "./sim/workshop.ts";
@@ -513,10 +512,6 @@ export const advanceMatchSimulation = spacetimedb.reducer(
         bodies[bodyIndex]={...bodies[bodyIndex]!,x:stepped.ship.x,y:stepped.ship.y};
       }
     }
-    // Post-step positions, including the final step consuming the motion timer.
-    wakeCannonCombat(ctx,timer.matchId,matchStructures,()=>matchShips.map((v,index)=>({
-      ownerSlot:v.ownerSlot,hp:v.hp,x:bodies[index]!.x,y:bodies[index]!.y,
-    })));
     // Running one periodic reducer per *moving match* is much cheaper than
     // one schedule row per ship or an always-on tick for every empty lobby.
     if (routesRemaining === 0) {
@@ -582,7 +577,6 @@ export const placeStructure = spacetimedb.reducer(
       },
     });
     if (!result.ok) throw new SenderError(result.reason);
-    wakeCannonCombat(ctx,matchId);
   },
 );
 
@@ -660,10 +654,9 @@ export const placeStructuresBox = spacetimedb.reducer(
         nowUs: ctx.timestamp.microsSinceUnixEpoch,
         locationAllowed: true,
       }, {
-        setBalance: salvage => {
-          remainingSalvage = salvage;
-          ctx.db.factionState.id.update({ ...faction, salvage });
-        },
+        // Intermediate debits stay in the local validated wallet. The
+        // transaction commits one final balance, never a partial rectangle.
+        setBalance: salvage => { remainingSalvage=salvage; },
         insertStructure: row => ctx.db.structure.insert({
           id: 0n, ...row, lastFiredAtUs: -1n, turretAngleDeg: 0,
           level: 1, upgradeRemainingUs: 0n, upgradeStartedAtUs: 0n,
@@ -685,7 +678,8 @@ export const placeStructuresBox = spacetimedb.reducer(
         complete: true,
       });
     }
-    wakeCannonCombat(ctx,matchId);
+    if(remainingSalvage!==faction.salvage)
+      ctx.db.factionState.id.update({...faction,salvage:remainingSalvage});
   },
 );
 
@@ -792,18 +786,23 @@ export const completeConstruction = spacetimedb.reducer(
     if (ctx.timestamp.microsSinceUnixEpoch < target.completeAtUs) {
       throw new Error("Construction completion executed before authoritative deadline");
     }
-    ctx.db.structure.id.update({ ...target, complete: true });
     const world = ctx.db.worldConfig.matchId.find(target.matchId);
     if (!world) throw new Error("Missing authoritative world");
-    const rows = Array.from(ctx.db.structure.matchId.filter(target.matchId));
-    const shapes = rows.map(row => ({ ...row, kind: row.kind as StructureKind }));
+    const rows=Array.from(ctx.db.structure.matchId.filter(target.matchId));
+    // Project the completion before evaluating connectivity. Persist final
+    // completion+connection in one write to the target (previously up to two).
+    const shapes=rows.map(row=>({...row,kind:row.kind as StructureKind,
+      complete:row.id===target.id||row.complete}));
     const online=prepareStructureOnline(shapes,world.mapCells);
-    for (const row of rows) {
-      const connected = online({ ...row, kind: row.kind as StructureKind });
-      if (row.connected !== connected) ctx.db.structure.id.update({ ...row, connected });
+    for(let index=0;index<rows.length;index++){
+      const row=rows[index]!,shape=shapes[index]!;
+      const connected=online(shape);
+      if(row.complete!==shape.complete||row.connected!==connected)
+        ctx.db.structure.id.update({...row,complete:shape.complete,connected});
     }
-    // Preserve first wake on cannon completion. Other completions can
-    // reconnect an offline cannon.
+    // A completed Cannon must defend even without a nearby human-issued
+    // attack. Keep one 10Hz combat scheduler for all cannons in the match;
+    // it sleeps again once no live cannon/attack/projectile remains.
     if (target.kind === "cannon" &&
         !Array.from(ctx.db.combatSchedule.matchId.filter(target.matchId)).length) {
       ctx.db.combatSchedule.insert({
@@ -811,7 +810,7 @@ export const completeConstruction = spacetimedb.reducer(
         scheduledAt: ScheduleAt.interval(COMBAT_RULES.tickMicroseconds),
         lastTickAt: ctx.timestamp,
       });
-    }else wakeCannonCombat(ctx,target.matchId);
+    }
   },
 );
 
