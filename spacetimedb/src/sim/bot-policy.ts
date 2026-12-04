@@ -10,7 +10,7 @@ import { COMBAT_RULES, type WeaponKind } from './combat.ts';
 import { desiredBearing, turretAligned } from './turret-aim.ts';
 import { type ResourceWallet, type AdvancedResourceKind, canAffordResources } from './materials.ts';
 import { SHIP_REFIT_RULES, type ShipRefitKind } from './ship-refits.ts';
-import { constructionGoal, createPlacementStrategy, chooseRaidTarget, STRATEGY_RULES } from './bot-strategy.ts';
+import { constructionGoal, createPlacementStrategy, chooseRaidTarget, raidTargetKey, STRATEGY_RULES } from './bot-strategy.ts';
 
 export const BOT_RULES = {
   strategicTickUs: 1_000_000n,
@@ -61,6 +61,8 @@ export type BotObservation = Readonly<{
   wallet?: ResourceWallet;
   /** Verified potential Workshop operations; the adapter must recheck them. */
   legalRefits?: readonly LegalRefitCandidate[];
+  /** One affordable own-ship service approach, with physically valid berth. */
+  refitApproach?: Readonly<LegalRefitCandidate & {destination:Position}>;
   /** ONLY legal candidates generated from server-authorized local knowledge. */
   legalBuildCandidates: readonly LegalBuildCandidate[];
   /** Explorable frontier centers, never secret enemy positions. */
@@ -74,7 +76,7 @@ export type BotIntent =
   | Readonly<{ type: 'harvest_material'; shipId: bigint; nodeId: bigint; kind: AdvancedResourceKind }>
   | Readonly<{ type: 'release_material'; shipId: bigint }>
   | Readonly<{ type: 'refit'; workshopId: bigint; shipId: bigint; kind: ShipRefitKind }>
-  | Readonly<{ type: 'move'; shipId: bigint; destination: Position }>
+  | Readonly<{ type: 'move'; shipId: bigint; destination: Position; purpose?: 'refit' }>
   | Readonly<{ type: 'build'; kind: LegalBuildCandidate['kind']; gridX: number; gridY: number }>
   | Readonly<{ type: 'enqueue'; yardId: bigint; shipKind: ShipKind }>;
 export type BotDecision = Readonly<{ intents: readonly BotIntent[]; nextDecisionUs: bigint }>;
@@ -110,6 +112,9 @@ function validateObservation(obs: BotObservation): void {
       )) ||
       !(obs.legalRefits ?? []).every(r => r.workshopId >= 0n && r.shipId >= 0n &&
         (r.kind === 'reinforced_hull' || r.kind === 'high_output_engine')) ||
+      (obs.refitApproach !== undefined && (!validPosition(obs.refitApproach.destination) ||
+        obs.refitApproach.shipId < 0n || obs.refitApproach.workshopId < 0n ||
+        !Object.prototype.hasOwnProperty.call(SHIP_REFIT_RULES,obs.refitApproach.kind))) ||
       !obs.explorationFrontiers.every(validPosition)) {
     throw new RangeError('Invalid bot observation');
   }
@@ -211,23 +216,6 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
     }
   }
 
-  // Hard: use persistent offensive orders beyond local weapon range. Raid
-  // economic assets and exposed ships; keep at least the first scout working.
-  if (difficulty === 'hard' && placement && yards.length &&
-      ships.length >= STRATEGY_RULES.minimumRaidFleet) {
-    for (const ship of ships) {
-      if (!canAdd()) break;
-      if (usedShips.has(ship.id) || (ship.busy && !ship.attackTarget?.stalled) ||
-          ship.kind === 'scout') continue;
-      const active = ship.attackTarget;
-      const alternatives = active?.stalled ? liveEnemies.filter(e=>
-        e.id!==active.targetId || e.entityType!==active.targetType) : liveEnemies;
-      const target = chooseRaidTarget(ship, alternatives, [...deposits, ...materials]);
-      if (target) emit({type:'attack',shipId:ship.id,
-        targetType:target.entityType,targetId:target.id},ship.id);
-    }
-  }
-
   // Buy an affordable optional specialization before spending its Iron on
   // expansion. Candidates are built from the current owned, idle and
   // in-range Workshop snapshot and validated AGAIN by the server adapter.
@@ -242,6 +230,52 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
     emit({ type: 'refit', ...candidate }, candidate.shipId);
     reservedSalvage += recipe.iron;
     break; // one refit per decision: no double spending on advanced stock
+  }
+
+  // Complete a refit before optional raids; otherwise dispatch one service
+  // approach and retain enough Iron for its actual purchase.
+  const approach = obs.refitApproach;
+  if (canAdd() && approach && !usedShips.has(approach.shipId) &&
+      !intents.some(i=>i.type==='refit')) {
+    const ship=ships.find(s=>s.id===approach.shipId);
+    const cost=SHIP_REFIT_RULES[approach.kind].cost;
+    if(ship && !ship.attackTarget &&
+      canAffordResources({...wallet,iron:wallet.iron-reservedSalvage},cost)){
+      emit({type:'move',shipId:ship.id,destination:approach.destination,purpose:'refit'},ship.id);
+      reservedSalvage+=cost.iron;
+    }
+  }
+
+  // Hard: use persistent offensive orders beyond local weapon range. Raid
+  // economic assets and exposed ships; keep at least the first scout working.
+  if (difficulty === 'hard' && placement && yards.length &&
+      ships.length >= STRATEGY_RULES.minimumRaidFleet) {
+    const assignments=new Map<string,number>();
+    for(const ship of ships){
+      const active=ship.attackTarget;
+      if(active&&!active.stalled){
+        const key=raidTargetKey(active.targetType,active.targetId);
+        assignments.set(key,(assignments.get(key)??0)+1);
+      }
+    }
+    for(const intent of intents)if(intent.type==='attack'){
+      const key=raidTargetKey(intent.targetType,intent.targetId);
+      assignments.set(key,(assignments.get(key)??0)+1);
+    }
+    for (const ship of ships) {
+      if (!canAdd()) break;
+      if (usedShips.has(ship.id) || (ship.busy && !ship.attackTarget?.stalled) ||
+          ship.kind === 'scout') continue;
+      const active = ship.attackTarget;
+      const alternatives = active?.stalled ? liveEnemies.filter(e=>
+        e.id!==active.targetId || e.entityType!==active.targetType) : liveEnemies;
+      const target = chooseRaidTarget(ship, alternatives, [...deposits, ...materials],assignments);
+      if (target) {
+        emit({type:'attack',shipId:ship.id,targetType:target.entityType,targetId:target.id},ship.id);
+        const key=raidTargetKey(target.entityType,target.id);
+        assignments.set(key,(assignments.get(key)??0)+1);
+      }
+    }
   }
 
   // Finished the amount needed for a refit? Release a stale material task

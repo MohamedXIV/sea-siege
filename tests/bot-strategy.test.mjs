@@ -75,3 +75,20 @@ test('stall requires idle, non-engageable and no recent shot/order',()=>{
  for(const change of [{hasRoute:true},{canEngage:true},{issuedAtUs:nowUs-1n},{lastFiredAtUs:nowUs-1n}])
    assert.equal(isBotAttackStalled({...base,...change}),false);
 });
+
+test('raid focus spreads additional ships after a target has sufficient attackers',()=>{
+ const gun=ship('gunboat',2,20,20);
+ const a=enemy('salvage_rig',9,50,20), b=enemy('shipyard',10,51,20);
+ assert.equal(chooseRaidTarget(gun,[a,b],[]).id,9n);
+ assert.equal(chooseRaidTarget(gun,[a,b],[],new Map([['structure:9',3]])).id,10n);
+ assert.equal(chooseRaidTarget(gun,[a],[],new Map([['structure:9',3]])).id,9n);
+});
+test('affordable workshop approach is prioritized over optional hard raiding',()=>{
+ const gun=ship('gunboat',2,20,20), scout=ship('scout',1,19,20);
+ const approach={shipId:2n,workshopId:4n,kind:'reinforced_hull',destination:p(22.5,26.5)};
+ const result=decideBot(obs({ships:[gun,scout],wallet:{iron:1000,alloy:35,oil:0,isotope:0},
+   refitApproach:approach,structures:[core,yard,rig,structure('workshop',4,24,24)],
+   visibleEnemies:[enemy('salvage_rig',9,50,20)]}),'hard');
+ assert.deepEqual(result.intents[0],{type:'move',shipId:2n,destination:approach.destination,purpose:'refit'});
+ assert.equal(result.intents.some(i=>i.type==='attack'&&i.shipId===2n),false);
+});

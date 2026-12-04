@@ -103,6 +103,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
   const expectedMembers = botOnly ? 0 : 1;
   const calls = { bots: 0, economy: 0, motion: 0, combat: 0, construction: 0, deadline: 0 };
   const botDurations: number[] = [];
+  const observedRefits=new Set<string>();
   const samples = [];
   const begin = performance.now();
   const maxSteps = Math.min(durationMs, MATCH_RULES.durationMs) / STEP_MS;
@@ -140,6 +141,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
         s.gridX, s.gridY, s.complete, s.connected]),
       queues: [...test.db.productionOrder.matchId.filter(matchId)].length,
       refits: [...test.db.shipRefit.matchId.filter(matchId)].length,
+      observedRefits:[...observedRefits].sort(),
     };
   }
   samples.push(sample(0));
@@ -183,6 +185,10 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
           test.withReducerTx(internal, ctx => moduleExports.advanceBots(ctx, { arg: timer }));
           botDurations.push(performance.now() - t);
           calls.bots++;
+          for(const row of test.db.shipRefit.matchId.filter(matchId)){
+            if(row.highOutputEngine)observedRefits.add(row.shipId+':engine');
+            if(row.reinforcedHull)observedRefits.add(row.shipId+':hull');
+          }
         }
       }
       const motion = [...test.db.motionSchedule.matchId.filter(matchId)][0];
@@ -227,7 +233,8 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     botP95Ms: sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] ?? 0,
     botMaxMs: sorted[sorted.length - 1] ?? 0,
     ships: final.ships.length, structures: final.structures.length,
-    refits: final.refits, queues: final.queues, factions: final.factions,
+    refits: final.refits, observedRefitPurchases: final.observedRefits.length,
+    queues: final.queues, factions: final.factions,
     finalStructureKinds: Object.fromEntries([...new Set(final.structures.map(s=>String(s[2])))].sort()
       .map(kind=>[kind,final.structures.filter(s=>s[2]===kind).length])),
     peakStructures: Math.max(...samples.map(s=>s.structures.length)),

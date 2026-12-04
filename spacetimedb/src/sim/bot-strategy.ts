@@ -22,6 +22,8 @@ export const STRATEGY_RULES = {
     workshop: 1.8, command_core: 1.4, cannon: 0.75, platform: 0.35, ship: 1.1 },
   siegeCoreWeight: 3.0,
   distanceFloor: COMBAT_RULES.weapons.gunboat.range,
+  raidFocusLimits:{ship:2,structure:3},
+  raidOverflowPenalty:0.3,
 } as const;
 /** One strategic construction objective, shared by adapter and policy. */
 export function constructionGoal(structures:readonly BotStructure[],
@@ -101,8 +103,9 @@ export function createPlacementStrategy(
 
 /** Target only public entities. A ship near a deposit is a raiding heuristic,
  * not a read of its private harvest order. */
+export const raidTargetKey=(type:VisibleEnemy['entityType'],id:bigint)=>type+':'+id.toString();
 export function chooseRaidTarget(ship:BotShip,enemies:readonly VisibleEnemy[],
-  deposits:readonly KnownDeposit[]):VisibleEnemy|undefined{
+  deposits:readonly KnownDeposit[],assignments:ReadonlyMap<string,number>=new Map()):VisibleEnemy|undefined{
   const w=STRATEGY_RULES.raidWeights;
   let best:VisibleEnemy|undefined, bestScore=-Infinity;
   for(const e of enemies){
@@ -117,7 +120,12 @@ export function chooseRaidTarget(ship:BotShip,enemies:readonly VisibleEnemy[],
     }else{
       value=w[e.kind as keyof typeof w] ?? w.platform;
     }
-    const score=value/(STRATEGY_RULES.distanceFloor+d);
+    const assigned=assignments.get(raidTargetKey(e.entityType,e.id))??0;
+    // Concentrate a few attackers, then prefer another economic objective.
+    // Soft penalty, not a prohibition when there is only one opponent left.
+    const overflow=Math.max(0,assigned-STRATEGY_RULES.raidFocusLimits[e.entityType]+1);
+    const score=value/(STRATEGY_RULES.distanceFloor+d)*
+      Math.pow(STRATEGY_RULES.raidOverflowPenalty,overflow);
     if(score>bestScore || (score===bestScore && best &&
       (idOrder(e,best)<0 || (e.id===best.id && e.entityType<best.entityType)))){
       best=e;bestScore=score;

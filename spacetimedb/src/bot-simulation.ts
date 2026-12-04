@@ -16,11 +16,13 @@ import { SHIP_MOTION_RULES } from "./sim/ship-motion.ts";
 
 import { dispatchHarvest, dispatchProduction } from "./sim/command-dispatch.ts";
 import { dispatchMaterialHarvest } from "./sim/material-harvest-command.ts";
-import { ADVANCED_RESOURCE_KINDS, type AdvancedResourceKind,
+import { ADVANCED_RESOURCE_KINDS, canAffordResources, type AdvancedResourceKind,
   type ResourceWallet } from "./sim/materials.ts";
 import { purchaseShipRefit, alreadyInstalled, NO_SHIP_REFITS,
   SHIP_REFIT_RULES, type ShipRefitState } from "./sim/ship-refits.ts";
 import { validateRefitStation } from "./sim/ship-refit-station.ts";
+import { chooseServiceBerth } from "./sim/bot-service.ts";
+import { withinWorkshopRange } from "./sim/workshop.ts";
 import { dispatchMovement, dispatchConstruction } from "./sim/world-command-dispatch.ts";
 import { dispatchAim, dispatchFire, type WeaponSource } from "./sim/combat-command-dispatch.ts";
 import { dispatchAttackOrder, isBotAttackStalled, type AttackableTarget } from "./sim/attack-order.ts";
@@ -165,19 +167,47 @@ export const advanceBots = spacetimedb.reducer(
         isotope: balances.find(row => row.kind === "isotope")?.amount ?? 0,
       };
       const legalRefits: LegalRefitCandidate[] = [];
-      for (const workshop of ownStructures.filter(row => row.kind === "workshop")) {
-        for (const vessel of ownShips) {
-          if (ctx.db.harvestOrder.shipId.find(vessel.id) ||
-              ctx.db.attackOrder.shipId.find(vessel.id)) continue;
-          if (validateRefitStation(
-            match.id, bot.slot, workshop, vessel,
-            Boolean(ctx.db.shipRoute.shipId.find(vessel.id)),
-          ) !== null) continue;
-          const current = ctx.db.shipRefit.shipId.find(vessel.id);
-          const installed: ShipRefitState = current ?? NO_SHIP_REFITS;
-          for (const kind of ["high_output_engine", "reinforced_hull"] as const)
-            if (!alreadyInstalled(installed, kind))
-              legalRefits.push({ workshopId: workshop.id, shipId: vessel.id, kind });
+      let refitApproach: BotObservation["refitApproach"];
+      const affordableRefits=(["high_output_engine","reinforced_hull"] as const)
+        .filter(kind=>canAffordResources(currentWallet,SHIP_REFIT_RULES[kind].cost));
+      const workshops=ownStructures.filter(row=>row.kind==="workshop"&&row.complete&&
+        row.connected&&row.upgradeRemainingUs===0n);
+      if(affordableRefits.length&&workshops.length){
+        const approaches: {workshop:typeof workshops[number];vessel:typeof ownShips[number];
+          kind:typeof affordableRefits[number];distance:number}[]=[];
+        let inbound=false;
+        for(const vessel of ownShips){
+          if(ctx.db.attackOrder.shipId.find(vessel.id))continue;
+          const current=ctx.db.shipRefit.shipId.find(vessel.id)??NO_SHIP_REFITS;
+          const missing=affordableRefits.filter(kind=>!alreadyInstalled(current,kind));
+          if(!missing.length)continue;
+          const route=ctx.db.shipRoute.shipId.find(vessel.id);
+          for(const workshop of workshops){
+            const center={x:workshop.gridX+workshop.width/2,y:workshop.gridY+workshop.height/2};
+            if(route){
+              if(withinWorkshopRange(center,{x:vessel.targetX,y:vessel.targetY},workshop.level))inbound=true;
+              continue;
+            }
+            if(validateRefitStation(match.id,bot.slot,workshop,vessel,false)===null){
+              for(const kind of missing)legalRefits.push({workshopId:workshop.id,shipId:vessel.id,kind});
+            }else if(!withinWorkshopRange(center,{x:vessel.x,y:vessel.y},workshop.level)&&
+                Math.hypot(vessel.velocityX,vessel.velocityY)<=0.01){
+              approaches.push({workshop,vessel,kind:missing[0]!,
+                distance:Math.hypot(vessel.x-center.x,vessel.y-center.y)});
+            }
+          }
+        }
+        if(!legalRefits.length&&!inbound&&approaches.length){
+          // Prefer a combat hull over the economy scout, then nearest trip.
+          approaches.sort((a,b)=>Number(a.vessel.kind==="scout")-Number(b.vessel.kind==="scout")||
+            a.distance-b.distance||(a.vessel.id<b.vessel.id?-1:a.vessel.id>b.vessel.id?1:0)||
+            (a.workshop.id<b.workshop.id?-1:a.workshop.id>b.workshop.id?1:0));
+          const {workshop,vessel,kind}=approaches[0]!;
+          const env=pathEnvironment();
+          const destination=chooseServiceBerth(
+            {x:workshop.gridX+workshop.width/2,y:workshop.gridY+workshop.height/2},
+            workshop.level,vessel,env,(nowUs-match.startedAtUs)/difficultyRule.intervalUs);
+          if(destination)refitApproach={workshopId:workshop.id,shipId:vessel.id,kind,destination};
         }
       }
 
@@ -273,7 +303,7 @@ export const advanceBots = spacetimedb.reducer(
         })),
         structures: ownObservedStructures,
         visibleEnemies, knownDeposits, knownMaterials,
-        wallet: currentWallet, legalRefits, legalBuildCandidates,
+        wallet: currentWallet, legalRefits, refitApproach, legalBuildCandidates,
         explorationFrontiers: [...frontiers.values()].sort((a,b) => a.y - b.y || a.x - b.x),
       };
       const result = decideBot(observation, difficulty);
@@ -420,9 +450,11 @@ export const advanceBots = spacetimedb.reducer(
           });
         } else if (intent.type === "move") {
           const vessel = ctx.db.ship.id.find(intent.shipId);
+          const serviceMove=intent.purpose==="refit"&&refitApproach?.shipId===intent.shipId&&
+            refitApproach.destination.x===intent.destination.x&&refitApproach.destination.y===intent.destination.y;
           if (!vessel || ctx.db.shipRoute.shipId.find(vessel.id) ||
-              ctx.db.harvestOrder.shipId.find(vessel.id) ||
-              ctx.db.materialHarvestOrder.shipId.find(vessel.id) ||
+              (!serviceMove&&(ctx.db.harvestOrder.shipId.find(vessel.id) ||
+                ctx.db.materialHarvestOrder.shipId.find(vessel.id))) ||
               ctx.db.attackOrder.shipId.find(vessel.id)) continue;
           const result = dispatchMovement({
             faction: { matchId: match.id, slot: bot.slot, controller: "bot",
