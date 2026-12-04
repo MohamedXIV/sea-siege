@@ -54,3 +54,41 @@ jobs:
         env:
           SEA_SIEGE_BOT_SOAK: '1'
         run: npm --prefix spacetimedb test -- src/bot-endurance.test.ts --reporter=verbose
+
+  benchmark:
+    name: Bot benchmark (seed ${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The feature branch push is the canonical benchmark run; ordinary PRs
+    # still run the existing regression/soak gate without duplicate matrices.
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [99242350, 42, 222]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: spacetimedb/package-lock.json
+      - run: git rev-parse HEAD
+      - run: npm ci --prefix spacetimedb
+      - name: Run six full matches against actual reducers
+        shell: bash
+        env:
+          SEA_SIEGE_BOT_BENCHMARK_SEED: ${{ matrix.seed }}
+        run: |
+          set -euo pipefail
+          npm --prefix spacetimedb test -- src/bot-endurance.test.ts -t 'benchmark:' --reporter=verbose | tee "$RUNNER_TEMP/bot-benchmark.log"
+          node scripts/summarize-bot-benchmark.mjs "$RUNNER_TEMP/bot-benchmark.log" "$RUNNER_TEMP/bot-benchmark.json" "$SEA_SIEGE_BOT_BENCHMARK_SEED" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bot-benchmark-${{ matrix.seed }}
+          path: ${{ runner.temp }}/bot-benchmark.json
+          if-no-files-found: error
+          retention-days: 14
