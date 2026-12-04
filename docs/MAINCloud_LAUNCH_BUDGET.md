@@ -1,0 +1,39 @@
+# Maincloud launch budget — measured inputs, not a billing quote
+
+Reviewed 2026-12-04. Sources:
+- https://spacetimedb.com/pricing (public plan credits and resource equivalents)
+- https://spacetimedb.com/blog/all-new-spacetimedb-pricing (2025-12-16; six billed dimensions)
+- https://spacetimedb.com/docs/how-to/deploy/maincloud/ (dashboard and deployment)
+
+Maincloud Free $0/month: 2,500 TeV; Pro $25/month: 100,000 TeV; Team $250/month: 250,000 TeV. Pro/Team excess 2,592 TeV/USD. Credits are shared across resources, not separate quotas. Public equivalents: 12.5 GB egress OR ~3M typical function calls OR ~0.9645 GB stored for a month per 2,500 TeV. Compute actually bills CPU instructions, index seeks, bytes read/written, not a flat fee per call. Table storage is time-weighted. Standalone timing cannot map directly to billed compute.
+
+## Measurement inputs
+- Active crossover a3718e5 run 47387403204: 12.8436 and 12.9168 kB/s mean received compressed application WebSocket payload per full client during two 20-second active windows per runner. Combined descriptive mean 12.8802 kB/s. No WAN, headers, or vendor metering equivalence. BAAB coverage gate failed; both reports valid observations, not full qualification.
+- Earlier five-full d9c5419 run 47375786296: 33,829 motion + 33,388 combat + 3,485 bots + 3,479 economy + 700 construction + 3 deadline = 74,884 scheduled invocations in sampled windows for five natural matches, combined duration ~3,489 seconds. Initial startup and snapshot boundaries not fully represented. Roughly 21.5 calls/match-second; use 22 for scenario arithmetic, not measured cloud energy.
+- Assume 12 minutes per match, 13 kB/s per player (decimal bytes), 22 typical function calls/s per match. One player session = one participant in one match, not a unique monthly active user. Ignore start/lobby/reconnect and storage in initial two-resource illustration. No active Maincloud data queried.
+
+## Illustrative two-resource model
+egress GB = playerSessions * 13,000 * 720 / 1e9
+matchCount = playerSessions / averageHumansPerMatch
+estimated calls = matchCount * 22 * 720
+egress TeV = egressGB * 200
+typical-call proxy TeV = calls * (2500 / 3,000,000)
+proxy total = egress TeV + typical-call proxy TeV
+Pro illustrative bill = 25 + max(0, proxy total - 100000)/2592.
+
+| Monthly player-sessions | Average humans/match | Egress GB | Typical-call proxy TeV | Egress TeV | Combined proxy TeV | Pro proxy USD |
+|---:|---:|---:|---:|---:|---:|---:|
+| 500 | 1 | 4.68 | 6,600 | 936 | 7,536 | 25 |
+| 500 | 4 | 4.68 | 1,650 | 936 | 2,586 | 25 |
+| 5,000 | 4 | 46.8 | 16,500 | 9,360 | 25,860 | 25 |
+| 50,000 | 1 | 468 | 660,000 | 93,600 | 753,600 | 277.16 |
+| 50,000 | 4 | 468 | 165,000 | 93,600 | 258,600 | 86.19 |
+| 50,000 | 8 | 468 | 82,500 | 93,600 | 176,100 | 54.36 |
+
+Bandwidth alone at 13 kB/s uses 9.36 MB/player-session; ~1,335 player-sessions exhaust Free credit if ALL energy goes to egress. Two-resource proxy suggests ~165 solo or ~483 four-human sessions within Free, before other costs. Eight-human traffic and command behavior have not been profiled; do not treat this sensitivity row as measured. Real cloud egress can differ, function-call proxy is not a rigorous upper/lower bound. The Pro proxy is not a prediction or guarantee. More matches per player multiply usage. Other projects may share account credits.
+
+## Before launch
+1. Confirm actual billed energy by resource on an explicitly authorized isolated Maincloud canary; no production publication/reset. Capture dashboard deltas and idle baseline, single full match, then moderate concurrent matches; cap duration and credit consumption.
+2. Retention audit: deadline/domination close active views and remove periodic schedules, but completed world/faction/history rows can persist. Verify all end-state tables and storage growth. Design explicit retention with immutable standings and agreed replay/history semantics; do not delete data without reviewed policy. Inspect public match lobby subscription and old memberships as accumulated history grows.
+3. Budget alert/admission strategy before public launch. A healthy standalone 5-match run is not a cloud capacity guarantee. Use measured energy per player-minute and per match-minute, report other account consumption. Do not assume 50,000 installs equals 50,000 sessions.
+4. Human playtest and balance: active workload still synthetic. Measure realistic mobile connections, full match payload and performance, including construction/production and repeated sessions.
