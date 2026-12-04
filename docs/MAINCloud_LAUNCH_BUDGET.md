@@ -37,3 +37,7 @@ Bandwidth alone at 13 kB/s uses 9.36 MB/player-session; ~1,335 player-sessions e
 2. Retention audit: deadline/domination close active views and remove periodic schedules, but completed world/faction/history rows can persist. Verify all end-state tables and storage growth. Design explicit retention with immutable standings and agreed replay/history semantics; do not delete data without reviewed policy. Inspect public match lobby subscription and old memberships as accumulated history grows.
 3. Budget alert/admission strategy before public launch. A healthy standalone 5-match run is not a cloud capacity guarantee. Use measured energy per player-minute and per match-minute, report other account consumption. Do not assume 50,000 installs equals 50,000 sessions.
 4. Human playtest and balance: active workload still synthetic. Measure realistic mobile connections, full match payload and performance, including construction/production and repeated sessions.
+
+## Owner launch scope update — 4 December 2026
+
+See [Launch capacity and deferred offline mode](LAUNCH_CAPACITY_AND_OFFLINE.md). Four total factions at initial public launch; retain internal eight-seat validation. Offline AI deferred, not a launch prerequisite. Existing numerical scenarios are historical sensitivity estimates, not measured four-seat billing. Re-profile four-seat workload before projecting real savings. No change to current server authority or public capacity in this documentation commit.
