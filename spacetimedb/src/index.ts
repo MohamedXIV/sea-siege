@@ -27,7 +27,7 @@ import {
   type StructureKind, type StructureShape,
 } from "./sim/construction.ts";
 import {
-  canSweepVessel, isNavigationCellBlocked,
+  prepareVesselSweep,
 } from "./sim/collision.ts";
 
 /**
@@ -421,7 +421,8 @@ export const advanceMatchSimulation = spacetimedb.reducer(
     const env = { mapCells: world.mapCells, terrain, vessels: bodies, footprints };
     let threatForSlot:((slot:number)=>CellPenalty|undefined)|undefined;
     let routesRemaining = 0;
-    for (const vessel of matchShips) {
+    for (let bodyIndex=0;bodyIndex<matchShips.length;bodyIndex++) {
+      const vessel=matchShips[bodyIndex]!;
       const route = ctx.db.shipRoute.shipId.find(vessel.id);
       if (!route) continue;
       // Stale orders must never outlive their ship's current command revision.
@@ -442,9 +443,11 @@ export const advanceMatchSimulation = spacetimedb.reducer(
       // Validate EACH actual travelled leg. A single start/end chord is not
       // equivalent when a tick passes a waypoint and turns; it can wrongly
       // cross blocked corners or miss real intermediate collisions.
-      const clear = stepped.traversedSegments.every(segment =>
-        canSweepVessel(segment.from, segment.to,
-          vessel.radiusCells, env, vessel.id));
+      // One validated sweep for this vessel's exact legs and any re-path;
+      // discard before moving the next body in the authoritative array.
+      const sweep=stepped.traversedSegments.length?
+        prepareVesselSweep(env,vessel.radiusCells,vessel.id):undefined;
+      const clear=stepped.traversedSegments.every(segment=>sweep!(segment.from,segment.to));
       if (!clear) {
         routesRemaining++;
         const nowUs = ctx.timestamp.microsSinceUnixEpoch;
@@ -462,9 +465,10 @@ export const advanceMatchSimulation = spacetimedb.reducer(
             { x: vessel.targetX, y: vessel.targetY },
             {
               cellPenalty:threatForSlot(vessel.ownerSlot),
-              blocked: (x, y) => isNavigationCellBlocked(
-                x, y, vessel.radiusCells, env, vessel.id,
-              ),
+              blocked: (x,y)=>{
+                const point={x:x+.5,y:y+.5};
+                return !sweep!(point,point);
+              },
             },
           );
           const reroutedCells = reroute?.waypoints.slice(1).map(
@@ -498,13 +502,9 @@ export const advanceMatchSimulation = spacetimedb.reducer(
           ...stepped.ship,
           updatedAt: ctx.timestamp,
         });
-        const body = bodies.find(entry => entry.id === vessel.id);
-        if (body) {
-          // Later ships in this same transaction collide against the actual,
-          // just-updated authoritative position, not last tick's position.
-          const index = bodies.indexOf(body);
-          bodies[index] = { ...body, x: stepped.ship.x, y: stepped.ship.y };
-        }
+        // matchShips and bodies share the same stable order. Later ships
+        // see the actual newly committed position, not last tick's position.
+        bodies[bodyIndex]={...bodies[bodyIndex]!,x:stepped.ship.x,y:stepped.ship.y};
       }
     }
     // Running one periodic reducer per *moving match* is much cheaper than

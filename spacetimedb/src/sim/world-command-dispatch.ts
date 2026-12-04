@@ -1,6 +1,6 @@
 /** Shared server transaction orchestration for movement and construction. */
 import { findTerrainPath } from "./navigation.ts";
-import { isNavigationCellBlocked, type CollisionEnvironment } from "./collision.ts";
+import { prepareNavigationBlocker, type CollisionEnvironment } from "./collision.ts";
 import { structureDefinition, validateStructurePlacement, type BuildRequest, type StructureKind } from "./construction.ts";
 import { debitSalvage } from "./economy.ts";
 import type { FactionCapability, CommandResult } from "./command-dispatch.ts";
@@ -43,7 +43,7 @@ export function dispatchMovement(
   if (!params.destinationVisible) return deny("Destination not observed");
   const path = findTerrainPath(environment.terrain, environment.mapCells,
     { x: ship.x, y: ship.y }, destination, {
-      blocked: (x,y) => isNavigationCellBlocked(x,y,ship.radiusCells,environment,ship.id),
+      blocked: prepareNavigationBlocker(environment,ship.radiusCells,ship.id),
       cellPenalty: faction.controller==='bot'?params.cellPenalty:undefined,
     });
   if (!path) return deny("Destination unreachable");

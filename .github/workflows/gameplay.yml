@@ -78,17 +78,40 @@ jobs:
           cache-dependency-path: spacetimedb/package-lock.json
       - run: git rev-parse HEAD
       - run: npm ci --prefix spacetimedb
-      - name: Run six full matches against actual reducers
+      - name: Checkout immutable pre-optimization baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 4192a9356d9b1fbc0706a6f16336f40a4fa61ad6
+          path: benchmark-baseline
+          persist-credentials: false
+      - run: npm ci --prefix benchmark-baseline/spacetimedb
+      - name: Same-runner baseline and candidate comparison
         shell: bash
         env:
           SEA_SIEGE_BOT_BENCHMARK_SEED: ${{ matrix.seed }}
         run: |
           set -euo pipefail
-          npm --prefix spacetimedb test -- src/bot-endurance.test.ts -t 'benchmark:' --reporter=verbose | tee "$RUNNER_TEMP/bot-benchmark.log"
-          node scripts/summarize-bot-benchmark.mjs "$RUNNER_TEMP/bot-benchmark.log" "$RUNNER_TEMP/bot-benchmark.json" "$SEA_SIEGE_BOT_BENCHMARK_SEED" >> "$GITHUB_STEP_SUMMARY"
+          test "$(git -C benchmark-baseline rev-parse HEAD)" = "4192a9356d9b1fbc0706a6f16336f40a4fa61ad6"
+          cmp spacetimedb/package-lock.json benchmark-baseline/spacetimedb/package-lock.json
+          mkdir -p "$RUNNER_TEMP/bot-ab"
+          run_suite() {
+            local label="$1" prefix="$2"
+            npm --prefix "$prefix" test -- src/bot-endurance.test.ts -t 'benchmark:' --reporter=verbose | tee "$RUNNER_TEMP/bot-ab/$label.log"
+            node scripts/summarize-bot-benchmark.mjs "$RUNNER_TEMP/bot-ab/$label.log" "$RUNNER_TEMP/bot-ab/$label.json" "$SEA_SIEGE_BOT_BENCHMARK_SEED" >> "$GITHUB_STEP_SUMMARY"
+          }
+          # Alternate order across seeds to reduce warm-up/order bias.
+          if [ "$SEA_SIEGE_BOT_BENCHMARK_SEED" = "42" ]; then
+            run_suite candidate spacetimedb
+            run_suite baseline benchmark-baseline/spacetimedb
+          else
+            run_suite baseline benchmark-baseline/spacetimedb
+            run_suite candidate spacetimedb
+          fi
+          node scripts/compare-bot-benchmarks.mjs "$RUNNER_TEMP/bot-ab/baseline.json" "$RUNNER_TEMP/bot-ab/candidate.json" "$RUNNER_TEMP/bot-ab/comparison.json" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: bot-benchmark-${{ matrix.seed }}
-          path: ${{ runner.temp }}/bot-benchmark.json
+          name: bot-ab-${{ matrix.seed }}
+          path: ${{ runner.temp }}/bot-ab/
           if-no-files-found: error
           retention-days: 14
