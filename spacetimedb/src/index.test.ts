@@ -2424,7 +2424,7 @@ it("separates open lobby discovery from member-only match metadata and durable h
   const test = createModuleTestHarness(spacetimedb, moduleExports);
   const alice = auth("discovery-host", 741n), bob = auth("discovery-guest", 742n), eve = auth("discovery-outsider", 743n);
   const discovery = () => moduleExports.publicLobbies(test.viewContext(eve));
-  const mine = (who: typeof alice) => test.runQuery(moduleExports.myMatches(test.viewContext(who)));
+  const mine = (who: typeof alice) => test.runQuery(moduleExports.myMatches(test.viewContext(who))) as Array<{ id: bigint; phase: string }>;
   test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 2 }));
   const id = [...test.db.match.iter()][0]!.id;
   expect(discovery()).toEqual([{ id, maxSlots: 2, occupiedSlots: 1 }]);
