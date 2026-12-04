@@ -22,6 +22,7 @@ import { mayControlFaction } from "./sim/faction-ownership.ts";
 import { chooseDefenseTarget } from "./sim/defense-targeting.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
 import { cancelMatchConstruction } from "./match-cleanup.ts";
+import { queueTerminalCompaction } from "./retention-scheduler.ts";
 
 
 /**
@@ -400,6 +401,7 @@ export const advanceCombat = spacetimedb.reducer(
         ctx.db.attackOrder.shipId.delete(job.shipId);
       for (const event of Array.from(ctx.db.combatImpact.matchId.filter(matchId)))
         ctx.db.combatImpact.id.delete(event.id);
+      queueTerminalCompaction(ctx, matchId);
     }
     if (!ctx.senderAuth.isInternal) throw new Error("Combat scheduler is internal-only");
     const timer = ctx.db.combatSchedule.scheduledId.find(arg.scheduledId);

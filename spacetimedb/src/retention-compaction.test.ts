@@ -41,7 +41,15 @@ it("compacts terminal runtime in resumable bounded batches and retains exact aut
     test.withReducerTx(internal, ctx => { result = compactTerminalMatchBatch(ctx, id); });
     return result as unknown as CompactionBatch;
   };
+  // A minimal duel may contain fewer than 64 rows. Expand this isolated
+  // terminal fixture with synthetic resource rows solely to exercise batching.
+  test.withReducerTx(internal, ctx => {
+    const node = [...ctx.db.salvageNode.matchId.filter(finishedId)][0]!;
+    for (let i = 0; i < RETENTION_RULES.maxRowsPerBatch * 2; i++)
+      ctx.db.salvageNode.insert({ ...node, id: 0n });
+  });
   const before = inspect(finishedId)!;
+  expect(before.runtimeRows).toBeGreaterThan(RETENTION_RULES.maxRowsPerBatch);
   const activeBefore = inspect(activeId)!;
   const cancelledBefore = inspect(cancelledId)!;
   const match = test.db.match.id.find(finishedId);

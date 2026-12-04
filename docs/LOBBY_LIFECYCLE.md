@@ -10,3 +10,6 @@ Follow [Nakama reference architecture](NAKAMA_REFERENCE_ARCHITECTURE.md). Regist
 
 ## Validation follow-up
 At bfc03a5, live smoke (47419694167) passed occupancy, reopening, non-full start, cancellation, same-token reload and private subscription denial. Both crossover orders (47419694141) passed; 597/597 measured commands + 40/40 preflight, P95 54.32/60.98ms, ~13.2/13.3 kB/s per full client. DB test failed because a unique index returns null for missing rows, not undefined; corrected the assertion, not runtime logic. Existing 5-full profile adds one idle lobby with separate authenticated sockets and explicit disconnect/reconnect. This adds a small control-plane subscriber, excluded from reported per-client gameplay counters; no gameplay ticks for idle lobby. Verify 15-minute real wall-clock expiry after the measured gameplay quiet window; no shorter TTL or manual invocation. Workflow edit permission denied, so use existing workflow and bounded test timeout. Pending exact-head evidence.
+
+## Actual idle deadline evidence
+f7c44f4 / 47422262793 job 145353708730: REAL_LOBBY_EXPIRY ttlMs 900000, elapsedMs 900001.35, expired, reconnected true, outsiderDenied true. All six profiles passed. Single isolated Standalone observation, not a cloud latency guarantee.

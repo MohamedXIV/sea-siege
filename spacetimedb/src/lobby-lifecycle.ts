@@ -2,6 +2,7 @@ import { ScheduleAt } from "spacetimedb";
 import { t, SenderError, type ReducerCtx } from "spacetimedb/server";
 import spacetimedb, { lobbyExpiry } from "./schema.ts";
 import { lobbyExpiryDeadlineUs } from "./sim/lobby-policy.ts";
+import { queueTerminalCompaction } from "./retention-scheduler.ts";
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 
@@ -34,11 +35,12 @@ function closeLobby(ctx: Ctx, matchId: bigint, phase: "cancelled" | "expired"): 
   const match = ctx.db.match.id.find(matchId);
   if (!match || match.phase !== "lobby") return;
   disarmLobbyExpiry(ctx, matchId);
-  // Preserve identity, membership and underlying world for the separate
-  // retention policy. This is NOT a completed gameplay result.
+  // Preserve identity and membership. Runtime snapshots remain for the
+  // diagnostic grace; this is NOT a completed gameplay result.
   ctx.db.match.id.update({
     ...match, phase, endedAtUs: ctx.timestamp.microsSinceUnixEpoch,
   });
+  queueTerminalCompaction(ctx, matchId);
 }
 
 export const cancelLobby = spacetimedb.reducer(

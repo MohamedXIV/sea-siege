@@ -10,8 +10,9 @@ export type CompactionBatch =
 
 /**
  * One transaction, one match, at most maxRowsPerBatch deletions. No public API,
- * reducer registration, auto-scheduler, legacy backfill or deployment here.
- * Future scheduler must establish construction integrity before enabling.
+ * public reducer registration, legacy backfill or deployment here.
+ * Scheduled caller rechecks terminal generation; construction timers attached
+ * to this match must be absent. Orphans lack a target and cannot mutate a match.
  * Resume via remaining indexed rows; no offset or client-provided cursor.
  */
 export function compactTerminalMatchBatch(ctx: Ctx, matchId: bigint): CompactionBatch {

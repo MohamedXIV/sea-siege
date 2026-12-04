@@ -428,6 +428,32 @@ export const botSchedule = table(
   },
 );
 
+/** Private durable maintenance progress; not a game result or player-facing view. */
+export const retentionProgress = table(
+  { name: "retention_progress" },
+  {
+    matchId: t.u64().primaryKey(),
+    endedAtUs: t.i64(),
+    phase: t.string(),
+    status: t.string(), // queued | running | blocked | complete
+    deletedRows: t.u64(),
+    reason: t.string(),
+    updatedAtUs: t.i64(),
+  },
+);
+
+/** One future wake per newly terminal match. No periodic/global sweep. */
+export const retentionSchedule = table(
+  { name: "retention_schedule" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    matchId: t.u64().unique(),
+    dueAtUs: t.i64(),
+    endedAtUs: t.i64(),
+    scheduledAt: t.scheduleAt(),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -435,5 +461,6 @@ const spacetimedb = schema({
   structure, constructionSchedule,
   harvestOrder, productionOrder, economySchedule, projectile, combatImpact, combatSchedule, turretAim,
   attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
+  retentionProgress, retentionSchedule,
 });
 export default spacetimedb;

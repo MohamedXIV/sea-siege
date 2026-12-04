@@ -841,6 +841,7 @@ export { finishMatchAtDeadline } from "./match-reducers.ts";
 export { myCompletedStandings } from "./match-result-views.ts";
 export { publicLobbies, myMatches } from "./match-discovery-views.ts";
 export { cancelLobby, expireLobby } from "./lobby-lifecycle.ts";
+export { compactMatchRuntime } from "./retention-scheduler.ts";
 export { refitShip } from "./ship-refit-reducers.ts";
 export { myShipRefits } from "./ship-refit-views.ts";
 export { myProductionJobs } from "./production-views.ts";
