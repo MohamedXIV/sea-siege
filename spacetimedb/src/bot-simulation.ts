@@ -9,6 +9,7 @@ import { isNavigationCellBlocked } from "./sim/collision.ts";
 import { prepareStructurePlacement, CONSTRUCTION_RULES, type StructureKind } from "./sim/construction.ts";
 import { constructionGoal, createPlacementStrategy } from "./sim/bot-strategy.ts";
 import { planMountedFootprint } from "./sim/bot-construction-plan.ts";
+import { planTerritorialPressure, TERRITORY_RULES } from "./sim/bot-territory.ts";
 import { ECONOMY_RULES, type ShipKind } from "./sim/economy.ts";
 import { COMBAT_RULES, terrainLineOfSight, weaponDefinition } from "./sim/combat.ts";
 import { angularDifference, desiredBearing } from "./sim/turret-aim.ts";
@@ -296,6 +297,25 @@ export const advanceBots = spacetimedb.reducer(
           }
         }
       }
+      // Reuse one live snapshot for preview-only geometry. The dispatcher
+      // still re-reads the current environment before any actual move.
+      const previewEnvironment={
+        mapCells:world.mapCells,terrain,
+        vessels:allShips.map(v=>({id:v.id,x:v.x,y:v.y,radius:v.radiusCells})),
+        footprints:allStructures.filter(row=>row.channel==="surface")
+          .map(row=>({x:row.gridX,y:row.gridY,width:row.width,height:row.height})),
+      };
+      const territory=difficulty==="hard"&&ownShips.filter(v=>v.kind==="gunboat"||v.kind==="siege").length>=
+        TERRITORY_RULES.minimumCombatHullCount?planTerritorialPressure(
+        ownObservedStructures,ownShips.map(v=>{
+          const route=ctx.db.shipRoute.shipId.find(v.id);
+          const hasAttack=Boolean(ctx.db.attackOrder.shipId.find(v.id));
+          const harvesting=Boolean(ctx.db.harvestOrder.shipId.find(v.id)||ctx.db.materialHarvestOrder.shipId.find(v.id));
+          return {...v,hasAttack,harvesting,busy:Boolean(route||hasAttack||harvesting),
+            routeTarget:route?{x:v.targetX,y:v.targetY}:undefined};
+        }).filter(v=>!recoveringShipIds.includes(v.id)&&v.id!==recovery?.shipId&&
+          v.id!==refitApproach?.shipId),visibleEnemies,[...knownDeposits,...knownMaterials],previewEnvironment,
+        (nowUs-match.startedAtUs)/difficultyRule.intervalUs):undefined;
       const frontiers = new Map<string, { x: number; y: number }>();
       for (const ship of ownShips) {
         if (ctx.db.shipRoute.shipId.find(ship.id) ||
@@ -303,7 +323,7 @@ export const advanceBots = spacetimedb.reducer(
             ctx.db.materialHarvestOrder.shipId.find(ship.id) ||
             ctx.db.attackOrder.shipId.find(ship.id))
           continue;
-        const env = pathEnvironment();
+        const env = previewEnvironment;
         const directions = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
         let count = 0;
         for (const [dx, dy] of directions) {
@@ -346,7 +366,7 @@ export const advanceBots = spacetimedb.reducer(
         })),
         structures: ownObservedStructures,
         visibleEnemies, knownDeposits, knownMaterials,
-        wallet: currentWallet, legalRefits, refitApproach, recovery, recoveringShipIds, legalBuildCandidates,
+        wallet: currentWallet, legalRefits, refitApproach, recovery, recoveringShipIds, territory, legalBuildCandidates,
         explorationFrontiers: [...frontiers.values()].sort((a,b) => a.y - b.y || a.x - b.x),
       };
       const result = decideBot(observation, difficulty);
@@ -518,6 +538,8 @@ export const advanceBots = spacetimedb.reducer(
             refitApproach.destination.x===intent.destination.x&&refitApproach.destination.y===intent.destination.y;
           const retreatMove=intent.purpose==="retreat"&&recovery?.shipId===intent.shipId&&
             recovery.destination?.x===intent.destination.x&&recovery.destination?.y===intent.destination.y;
+          if(intent.purpose==="territory"&&(!territory?.destination||territory.shipId!==intent.shipId||
+            territory.destination.x!==intent.destination.x||territory.destination.y!==intent.destination.y))continue;
           if (!vessel || (!retreatMove&&ctx.db.shipRoute.shipId.find(vessel.id)) ||
               (!serviceMove&&!retreatMove&&(ctx.db.harvestOrder.shipId.find(vessel.id) ||
                 ctx.db.materialHarvestOrder.shipId.find(vessel.id))) ||

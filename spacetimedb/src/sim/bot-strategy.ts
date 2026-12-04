@@ -24,6 +24,7 @@ export const STRATEGY_RULES = {
   distanceFloor: COMBAT_RULES.weapons.gunboat.range,
   raidFocusLimits:{ship:2,structure:3},
   raidOverflowPenalty:0.3,
+  raidResourceBonus:.6,
 } as const;
 /** One strategic construction objective, shared by adapter and policy. */
 export function constructionGoal(structures:readonly BotStructure[],
@@ -105,7 +106,8 @@ export function createPlacementStrategy(
  * not a read of its private harvest order. */
 export const raidTargetKey=(type:VisibleEnemy['entityType'],id:bigint)=>type+':'+id.toString();
 export function chooseRaidTarget(ship:BotShip,enemies:readonly VisibleEnemy[],
-  deposits:readonly KnownDeposit[],assignments:ReadonlyMap<string,number>=new Map()):VisibleEnemy|undefined{
+  deposits:readonly KnownDeposit[],assignments:ReadonlyMap<string,number>=new Map(),
+  resourceValues?:ReadonlyMap<string,number>):VisibleEnemy|undefined{
   const w=STRATEGY_RULES.raidWeights;
   let best:VisibleEnemy|undefined, bestScore=-Infinity;
   for(const e of enemies){
@@ -113,8 +115,13 @@ export function chooseRaidTarget(ship:BotShip,enemies:readonly VisibleEnemy[],
     if(d<=0)continue;
     let value:number;
     if(e.entityType==='ship'){
-      value=deposits.some(n=>n.remaining>0 && dist(n.position,e.position)<=
-        COMBAT_RULES.weapons.scout.range) ? w.harvester : w.ship;
+      if(resourceValues){
+        const resource=resourceValues.get(raidTargetKey(e.entityType,e.id));
+        value=resource===undefined?w.ship:w.harvester+resource*STRATEGY_RULES.raidResourceBonus;
+      }else{
+        value=deposits.some(n=>n.remaining>0 && dist(n.position,e.position)<=
+          COMBAT_RULES.weapons.scout.range) ? w.harvester : w.ship;
+      }
     }else if(e.kind==='command_core' && ship.kind==='siege'){
       value=STRATEGY_RULES.siegeCoreWeight;
     }else{

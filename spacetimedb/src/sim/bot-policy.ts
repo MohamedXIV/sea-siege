@@ -11,6 +11,7 @@ import { desiredBearing, turretAligned } from './turret-aim.ts';
 import { type ResourceWallet, type AdvancedResourceKind, canAffordResources } from './materials.ts';
 import { SHIP_REFIT_RULES, type ShipRefitKind } from './ship-refits.ts';
 import { constructionGoal, createPlacementStrategy, chooseRaidTarget, raidTargetKey, STRATEGY_RULES } from './bot-strategy.ts';
+import { raidResourceValues, type PressurePlan } from './bot-territory.ts';
 
 export const BOT_RULES = {
   strategicTickUs: 1_000_000n,
@@ -67,6 +68,8 @@ export type BotObservation = Readonly<{
   recovery?: Readonly<{shipId:bigint;workshopId:bigint;requestedHp:number;cost:number;destination?:Position}>;
   /** Damaged hulls already moving toward an operational workshop. */
   recoveringShipIds?: readonly bigint[];
+  /** One hard-mode picket, inferred from real position or route. */
+  territory?: PressurePlan;
   /** ONLY legal candidates generated from server-authorized local knowledge. */
   legalBuildCandidates: readonly LegalBuildCandidate[];
   /** Explorable frontier centers, never secret enemy positions. */
@@ -81,7 +84,7 @@ export type BotIntent =
   | Readonly<{ type: 'release_material'; shipId: bigint }>
   | Readonly<{ type: 'refit'; workshopId: bigint; shipId: bigint; kind: ShipRefitKind }>
   | Readonly<{ type: 'repair'; shipId:bigint;workshopId:bigint;requestedHp:number }>
-  | Readonly<{ type: 'move'; shipId: bigint; destination: Position; purpose?: 'refit'|'retreat' }>
+  | Readonly<{ type: 'move'; shipId: bigint; destination: Position; purpose?: 'refit'|'retreat'|'territory' }>
   | Readonly<{ type: 'build'; kind: LegalBuildCandidate['kind']; gridX: number; gridY: number }>
   | Readonly<{ type: 'enqueue'; yardId: bigint; shipKind: ShipKind }>;
 export type BotDecision = Readonly<{ intents: readonly BotIntent[]; nextDecisionUs: bigint }>;
@@ -267,11 +270,24 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
     }
   }
 
+  // A hard picket can fight nearby contacts above, but remains at its
+  // useful deposit instead of being reassigned to distant targets/harvest.
+  const territory=obs.territory;
+  if(difficulty==='hard'&&territory&&!usedShips.has(territory.shipId)){
+    const ship=ships.find(s=>s.id===territory.shipId&&s.kind==='gunboat'&&!s.attackTarget);
+    if(ship){
+      if(!territory.destination)usedShips.add(ship.id);
+      else if(!ship.busy&&canAdd()&&validPosition(territory.destination))
+        emit({type:'move',shipId:ship.id,destination:territory.destination,purpose:'territory'},ship.id);
+    }
+  }
+
   // Hard: use persistent offensive orders beyond local weapon range. Raid
   // economic assets and exposed ships; keep at least the first scout working.
   if (difficulty === 'hard' && placement && yards.length &&
       ships.length >= STRATEGY_RULES.minimumRaidFleet) {
     const assignments=new Map<string,number>();
+    const resourceValues=raidResourceValues(liveEnemies,[...deposits,...materials]);
     for(const ship of ships){
       const active=ship.attackTarget;
       if(active&&!active.stalled){
@@ -290,7 +306,7 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
       const active = ship.attackTarget;
       const alternatives = active?.stalled ? liveEnemies.filter(e=>
         e.id!==active.targetId || e.entityType!==active.targetType) : liveEnemies;
-      const target = chooseRaidTarget(ship, alternatives, [...deposits, ...materials],assignments);
+      const target = chooseRaidTarget(ship, alternatives, [...deposits, ...materials],assignments,resourceValues);
       if (target) {
         emit({type:'attack',shipId:ship.id,targetType:target.entityType,targetId:target.id},ship.id);
         const key=raidTargetKey(target.entityType,target.id);

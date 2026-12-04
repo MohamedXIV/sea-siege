@@ -11,6 +11,7 @@ import { deriveBotSeed } from "./sim/bot-seats.ts";
 import { BOT_RULES } from "./sim/bot-policy.ts";
 import { STRATEGY_RULES } from "./sim/bot-strategy.ts";
 import { SHIP_REFIT_RULES } from "./sim/ship-refits.ts";
+import { TERRITORY_RULES } from "./sim/bot-territory.ts";
 import { MATCH_RULES } from "./sim/match-outcome.ts";
 import { ECONOMY_RULES } from "./sim/economy.ts";
 import { COMBAT_RULES } from "./sim/combat.ts";
@@ -106,6 +107,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
   const botDurations: number[] = [];
   const observedRefits=new Set<string>();
   let observedRepairActions=0, observedRepairedHp=0;
+  let resourcePicketRouteStarts=0;
   const samples = [];
   const begin = performance.now();
   const maxSteps = Math.min(durationMs, MATCH_RULES.durationMs) / STEP_MS;
@@ -143,7 +145,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
         s.gridX, s.gridY, s.complete, s.connected]),
       queues: [...test.db.productionOrder.matchId.filter(matchId)].length,
       refits: [...test.db.shipRefit.matchId.filter(matchId)].length,
-      observedRefits:[...observedRefits].sort(),observedRepairActions,observedRepairedHp,
+      observedRefits:[...observedRefits].sort(),observedRepairActions,observedRepairedHp,resourcePicketRouteStarts,
     };
   }
   samples.push(sample(0));
@@ -184,12 +186,27 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
         const timer = [...test.db.botSchedule.matchId.filter(matchId)][0];
         if (timer) {
           const before=new Map([...test.db.ship.matchId.filter(matchId)].map(v=>[v.id,{
-            hp:v.hp,reinforced:Boolean(test.db.shipRefit.shipId.find(v.id)?.reinforcedHull),
+            hp:v.hp,revision:v.revision,reinforced:Boolean(test.db.shipRefit.shipId.find(v.id)?.reinforcedHull),
           }]));
           const t = performance.now();
           test.withReducerTx(internal, ctx => moduleExports.advanceBots(ctx, { arg: timer }));
           botDurations.push(performance.now() - t);
           calls.bots++;
+          const hardSlots=new Set([...test.db.botController.matchId.filter(matchId)]
+            .filter(b=>b.difficulty==="hard").map(b=>b.slot));
+          const resources=[...test.db.salvageNode.matchId.filter(matchId),...test.db.materialNode.matchId.filter(matchId)];
+          const workshops=[...test.db.structure.matchId.filter(matchId)].filter(s=>s.kind==="workshop"&&s.complete&&s.connected);
+          for(const vessel of test.db.ship.matchId.filter(matchId)){
+            const old=before.get(vessel.id);
+            if(!old||old.revision===vessel.revision||vessel.kind!=="gunboat"||!hardSlots.has(vessel.ownerSlot)||
+              !test.db.shipRoute.shipId.find(vessel.id)||test.db.attackOrder.shipId.find(vessel.id))continue;
+            if(workshops.some(w=>w.ownerSlot===vessel.ownerSlot&&Math.hypot(
+              vessel.targetX-w.gridX-w.width/2,vessel.targetY-w.gridY-w.height/2)<=8))continue;
+            if(resources.some(n=>{
+              const d=Math.hypot(vessel.targetX-n.gridX-.5,vessel.targetY-n.gridY-.5);
+              return n.remaining>=TERRITORY_RULES.minStock&&d>=TERRITORY_RULES.minGuardOffset&&d<=TERRITORY_RULES.guardRadius;
+            }))resourcePicketRouteStarts++;
+          }
           for(const vessel of test.db.ship.matchId.filter(matchId)){
             const old=before.get(vessel.id);
             if(!old)continue;
@@ -247,6 +264,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     ships: final.ships.length, structures: final.structures.length,
     refits: final.refits, observedRefitPurchases: final.observedRefits.length,
     observedRepairActions:final.observedRepairActions,observedRepairedHp:final.observedRepairedHp,
+    resourcePicketRouteStarts:final.resourcePicketRouteStarts,
     queues: final.queues, factions: final.factions,
     finalStructureKinds: Object.fromEntries([...new Set(final.structures.map(s=>String(s[2])))].sort()
       .map(kind=>[kind,final.structures.filter(s=>s[2]===kind).length])),
