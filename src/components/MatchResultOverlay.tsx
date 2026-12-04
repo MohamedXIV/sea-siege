@@ -1,3 +1,4 @@
+import { MATCH_CAPACITY } from "../../spacetimedb/src/sim/capacity-policy";
 import { useState } from "react";
 import { Anchor, RotateCcw, Trophy, XCircle, Scale, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -63,7 +64,7 @@ export function MatchResultOverlay({
       } else {
         // Human opponents must voluntarily join the NEW lobby using its ID.
         // Never automatically move somebody else's identity between matches.
-        await spacetimeClient.createMatch(match.maxSlots);
+        await spacetimeClient.createMatch(Math.min(match.maxSlots, MATCH_CAPACITY.publicMaxSlots));
         onDeployment();
       }
     } catch (cause) {
