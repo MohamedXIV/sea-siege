@@ -13,6 +13,7 @@ import { SHIP_REFIT_RULES, type ShipRefitKind } from './ship-refits.ts';
 import { constructionGoal, createPlacementStrategy, chooseRaidTarget, raidTargetKey, STRATEGY_RULES } from './bot-strategy.ts';
 import { raidResourceValues, type PressurePlan } from './bot-territory.ts';
 import type { FleetPlan } from './bot-fleet.ts';
+import type { DefensePlan } from './bot-defense.ts';
 
 export const BOT_RULES = {
   strategicTickUs: 1_000_000n,
@@ -34,7 +35,7 @@ export type BotShip = Readonly<{ id: bigint; kind: ShipKind; position: Position;
   /** Own persistent attack order, never an opponent's private command. */
   attackTarget?: Readonly<{ targetType: 'ship' | 'structure'; targetId: bigint; stalled?: boolean }> }>;
 export type BotStructure = Readonly<{ id: bigint; kind: string; position: Position;
-  complete: boolean; connected: boolean; queueLength: number }>;
+  complete: boolean; connected: boolean; queueLength: number; hp?:number }>;
 export type VisibleEnemy = Readonly<{ id: bigint; entityType: 'ship' | 'structure';
   position: Position; observedAtUs: bigint; kind?: string }>;
 export type KnownDeposit = Readonly<{ id: bigint; position: Position; remaining: number }>;
@@ -72,6 +73,7 @@ export type BotObservation = Readonly<{
   /** One hard-mode picket, inferred from real position or route. */
   territory?: PressurePlan;
   fleet?: FleetPlan;
+  defense?: DefensePlan;
   /** ONLY legal candidates generated from server-authorized local knowledge. */
   legalBuildCandidates: readonly LegalBuildCandidate[];
   /** Explorable frontier centers, never secret enemy positions. */
@@ -166,7 +168,7 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
   const economyScout = ships.find(s=>s.kind==='scout');
   const preparingRefits = wallet.oil > 0 || wallet.alloy > 0;
   const goal = constructionGoal(obs.structures,preparingRefits,difficulty);
-  const queued = yards.reduce((n,y)=>n+y.queueLength,0);
+  let queued = yards.reduce((n,y)=>n+y.queueLength,0);
   const canAdd = (): boolean => intents.length < rule.maxOrders;
   const emit = (intent: BotIntent, shipId?: bigint): void => {
     if (!canAdd()) return;
@@ -187,6 +189,18 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
       emit({type:'repair',shipId:recovery.shipId,workshopId:recovery.workshopId,
         requestedHp:recovery.requestedHp},recovery.shipId);
     reservedSalvage+=recovery.cost;
+  }
+
+  // Bounded reinforcement can replace a remote raid, but never a recovery
+  // action or already committed defense. All commands use the same attack
+  // dispatcher as a human right-click.
+  if(difficulty!=='easy')for(const assignment of obs.defense?.assignments??[]){
+    if(!canAdd())break;
+    if(usedShips.has(assignment.shipId))continue;
+    const ship=ships.find(s=>s.id===assignment.shipId&&s.kind!=='scout');
+    const target=liveEnemies.find(e=>e.entityType==='ship'&&e.id===assignment.targetId);
+    if(ship&&target&&!(ship.attackTarget?.targetType==='ship'&&ship.attackTarget.targetId===target.id))
+      emit({type:'attack',shipId:ship.id,targetType:'ship',targetId:target.id},ship.id);
   }
 
   // Defense/attack actions: only living public hostiles from this match.
@@ -443,6 +457,7 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
     if (obs.salvage - reservedSalvage < ECONOMY_RULES.ships[kind].cost) continue;
     emit({ type: 'enqueue', yardId: yard.id, shipKind: kind });
     reservedSalvage += ECONOMY_RULES.ships[kind].cost;
+    queued++; // Pending orders emitted in this decision also count toward cap.
   }
 
   // Controlled exploration from authorized frontiers, never a hidden spawn.

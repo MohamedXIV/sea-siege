@@ -109,6 +109,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
   let observedRepairActions=0, observedRepairedHp=0;
   let resourcePicketRouteStarts=0;
   let combinedArmsAttackTicks=0;
+  let defenseRecallProxy=0;
   const samples = [];
   const begin = performance.now();
   const maxSteps = Math.min(durationMs, MATCH_RULES.durationMs) / STEP_MS;
@@ -146,7 +147,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
         s.gridX, s.gridY, s.complete, s.connected]),
       queues: [...test.db.productionOrder.matchId.filter(matchId)].length,
       refits: [...test.db.shipRefit.matchId.filter(matchId)].length,
-      observedRefits:[...observedRefits].sort(),observedRepairActions,observedRepairedHp,resourcePicketRouteStarts,combinedArmsAttackTicks,
+      observedRefits:[...observedRefits].sort(),observedRepairActions,observedRepairedHp,resourcePicketRouteStarts,combinedArmsAttackTicks,defenseRecallProxy,
     };
   }
   samples.push(sample(0));
@@ -187,12 +188,23 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
         const timer = [...test.db.botSchedule.matchId.filter(matchId)][0];
         if (timer) {
           const before=new Map([...test.db.ship.matchId.filter(matchId)].map(v=>[v.id,{
-            hp:v.hp,revision:v.revision,reinforced:Boolean(test.db.shipRefit.shipId.find(v.id)?.reinforcedHull),
+            hp:v.hp,revision:v.revision,attack:test.db.attackOrder.shipId.find(v.id),
+            reinforced:Boolean(test.db.shipRefit.shipId.find(v.id)?.reinforcedHull),
           }]));
           const t = performance.now();
           test.withReducerTx(internal, ctx => moduleExports.advanceBots(ctx, { arg: timer }));
           botDurations.push(performance.now() - t);
           calls.bots++;
+          const homeCores=[...test.db.structure.matchId.filter(matchId)].filter(s=>s.kind==="command_core");
+          for(const ship of test.db.ship.matchId.filter(matchId)){
+            const old=before.get(ship.id)?.attack;
+            const next=test.db.attackOrder.shipId.find(ship.id);
+            if(!old||old.targetType!=="structure"||!next||next.targetType!=="ship"||ship.kind==="scout")continue;
+            const enemy=test.db.ship.id.find(next.targetId);
+            const core=homeCores.find(c=>c.ownerSlot===ship.ownerSlot);
+            if(enemy&&core&&Math.hypot(enemy.x-core.gridX-core.width/2,
+              enemy.y-core.gridY-core.height/2)<=COMBAT_RULES.weapons.siege.vision+1.5)defenseRecallProxy++;
+          }
           const hardSlots=new Set([...test.db.botController.matchId.filter(matchId)]
             .filter(b=>b.difficulty==="hard").map(b=>b.slot));
           const resources=[...test.db.salvageNode.matchId.filter(matchId),...test.db.materialNode.matchId.filter(matchId)];
@@ -280,6 +292,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     observedRepairActions:final.observedRepairActions,observedRepairedHp:final.observedRepairedHp,
     resourcePicketRouteStarts:final.resourcePicketRouteStarts,
     combinedArmsAttackTicks:final.combinedArmsAttackTicks,
+    defenseRecallProxy:final.defenseRecallProxy,
     queues: final.queues, factions: final.factions,
     finalStructureKinds: Object.fromEntries([...new Set(final.structures.map(s=>String(s[2])))].sort()
       .map(kind=>[kind,final.structures.filter(s=>s[2]===kind).length])),

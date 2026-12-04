@@ -11,6 +11,7 @@ import { constructionGoal, createPlacementStrategy } from "./sim/bot-strategy.ts
 import { planMountedFootprint } from "./sim/bot-construction-plan.ts";
 import { planTerritorialPressure, TERRITORY_RULES } from "./sim/bot-territory.ts";
 import { planCombinedArms } from "./sim/bot-fleet.ts";
+import { planBaseDefense } from "./sim/bot-defense.ts";
 import { createCannonThreatField, type CellPenalty } from "./sim/bot-threat-navigation.ts";
 import { ECONOMY_RULES, type ShipKind } from "./sim/economy.ts";
 import { COMBAT_RULES, terrainLineOfSight, weaponDefinition } from "./sim/combat.ts";
@@ -272,7 +273,7 @@ export const advanceBots = spacetimedb.reducer(
       const ownObservedStructures = ownStructures.map(row => ({
         id:row.id,kind:row.kind,
         position:{x:row.gridX+row.width/2,y:row.gridY+row.height/2},
-        complete:row.complete,connected:row.connected,
+        complete:row.complete,connected:row.connected,hp:row.hp,
         queueLength:row.kind==="shipyard"?Array.from(ctx.db.productionOrder.yardId.filter(row.id)).length:0,
       }));
       const placement = createPlacementStrategy(ownObservedStructures,visibleEnemies,[...knownDeposits,...knownMaterials]);
@@ -380,7 +381,13 @@ export const advanceBots = spacetimedb.reducer(
           return {...ship,radiusCells:row.radiusCells,
             routeTarget:ctx.db.shipRoute.shipId.find(row.id)?{x:row.targetX,y:row.targetY}:undefined};
         }),visibleEnemies,excluded,previewEnvironment,nowUs-match.startedAtUs):undefined;
-      const result = decideBot({...observation,fleet}, difficulty);
+      // Recovery remains first priority; unlike optional fleet/picket work,
+      // defense may recall an otherwise healthy ship from a remote raid.
+      const defenseExcluded=new Set<bigint>(recoveringShipIds);
+      if(recovery)defenseExcluded.add(recovery.shipId);
+      const defense=planBaseDefense(ownObservedStructures,observation.ships,visibleEnemies,
+        difficulty,defenseExcluded,terrain,world.mapCells);
+      const result = decideBot({...observation,fleet,defense}, difficulty);
       let threatField:CellPenalty|undefined;
       let threatPrepared=false;
       if (result.intents.length > difficultyRule.maxOrders)

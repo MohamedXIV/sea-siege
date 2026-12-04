@@ -2288,3 +2288,39 @@ it("a damaged hard Bot repairs at its own Workshop using the shared paid repair 
   expect(test.db.factionState.id.find(faction.id)?.salvage).toBe(0);
   expect([...test.db.matchMember.matchId.filter(matchId)]).toHaveLength(1);
 });
+
+it("a Hard Bot recalls its combat hull from a remote raid to protect a threatened core",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth("bot-base-defense",2292n);
+  test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const matchId=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId,difficulty:"hard"}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId}));
+  const factions=[...test.db.factionState.matchId.filter(matchId)];
+  const bot=factions.find(row=>row.controller==="bot")!;
+  const cores=[...test.db.structure.matchId.filter(matchId)].filter(row=>row.kind==="command_core");
+  const core=cores.find(row=>row.ownerSlot===bot.slot)!;
+  const enemyCore=cores.find(row=>row.ownerSlot!==bot.slot)!;
+  const vessels=[...test.db.ship.matchId.filter(matchId)];
+  const ship=vessels.find(v=>v.ownerSlot===bot.slot)!;
+  const intruder=vessels.find(v=>v.ownerSlot!==bot.slot)!;
+  test.withReducerTx(TestAuth.internal(),ctx=>{
+    // Isolated fixture: open water gives the known intruder a clear firing lane.
+    for(const chunk of ctx.db.worldChunk.matchId.filter(matchId))
+      ctx.db.worldChunk.id.update({...chunk,terrain:chunk.terrain.map(()=>0)});
+    ctx.db.structure.id.update({...core,hp:500});
+    ctx.db.ship.id.update({...ship,kind:"gunboat",hp:460,radiusCells:.56,
+      x:enemyCore.gridX+4.5,y:enemyCore.gridY+1.5,velocityX:0,velocityY:0});
+    ctx.db.ship.id.update({...intruder,kind:"siege",hp:780,radiusCells:.72,
+      x:core.gridX+5.5,y:core.gridY+1.5,velocityX:0,velocityY:0});
+    ctx.db.attackOrder.insert({shipId:ship.id,matchId,targetType:"structure",
+      targetId:enemyCore.id,issuedAtUs:ctx.timestamp.microsSinceUnixEpoch,nextChaseAtUs:0n});
+  });
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  const timer=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.advanceBots(ctx,{arg:timer}));
+  const order=test.db.attackOrder.shipId.find(ship.id);
+  expect(order?.targetType).toBe("ship");
+  expect(order?.targetId).toBe(intruder.id);
+  expect([...test.db.matchMember.matchId.filter(matchId)]).toHaveLength(1);
+});
