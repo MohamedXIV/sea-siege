@@ -32,4 +32,25 @@ jobs:
       - run: npm run db:typecheck
       - run: npm run test:unit
       - run: npm run db:test
+      - name: Install locked SpacetimeDB CLI and generate local bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./spacetimedb/package-lock.json').packages['node_modules/spacetimedb'].version")
+          test "$VERSION" = "$(node -p "require('./package-lock.json').packages['node_modules/spacetimedb'].version")"
+          test "$VERSION" = "2.14.0"
+          mkdir -p "$RUNNER_TEMP/stdb-cli"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/spacetime.tar.gz" "https://github.com/clockworklabs/SpacetimeDB/releases/download/v$VERSION/spacetime-x86_64-unknown-linux-gnu.tar.gz"
+          echo "2d8950dc3c67910aa80aa7612efddb5ee6ed53c443573f617b3ad65fef2aa084  $RUNNER_TEMP/spacetime.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/spacetime.tar.gz" -C "$RUNNER_TEMP/stdb-cli"
+          CLI=$(find "$RUNNER_TEMP/stdb-cli" -type f -name spacetimedb-cli -print -quit)
+          if [ -z "$CLI" ]; then CLI=$(find "$RUNNER_TEMP/stdb-cli" -type f -name spacetime -print -quit); fi
+          test -n "$CLI"
+          chmod +x "$CLI"
+          "$CLI" --version
+          "$CLI" generate --lang typescript --module-path ./spacetimedb --out-dir ./src/module_bindings
       - run: npm run build
+      - name: Fixed-seed full bot endurance (in-memory only)
+        env:
+          SEA_SIEGE_BOT_SOAK: '1'
+        run: npm --prefix spacetimedb test -- src/bot-endurance.test.ts --reporter=verbose

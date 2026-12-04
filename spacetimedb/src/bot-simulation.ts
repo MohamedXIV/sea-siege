@@ -210,8 +210,9 @@ export const advanceBots = spacetimedb.reducer(
             (!row.complete||row.connected)).length>=STRATEGY_RULES.defenseCaps[difficulty]) continue;
         let origins = orderedBuildOrigins(ownStructures, world.mapCells, kind !== "platform");
         if (kind==="cannon" && placement) origins=origins.filter(placement.usefulCannon);
-        const ranked=placement ? [...origins].sort((a,b)=>placement.score(kind,b)-placement.score(kind,a) ||
-          a.y-b.y || a.x-b.x) : origins;
+        const ranked=placement ? origins.map(point=>({point,score:placement.score(kind,point)}))
+          .sort((a,b)=>b.score-a.score || a.point.y-b.point.y || a.point.x-b.point.x)
+          .map(row=>row.point) : origins;
         // Prioritize high-utility locations without starving the remaining
         // frontier. The combined validation budget remains unchanged.
         const preferred=ranked.slice(0,STRATEGY_RULES.preferredPlacementChecks);

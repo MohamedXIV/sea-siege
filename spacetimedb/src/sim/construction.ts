@@ -126,7 +126,6 @@ function hullIntersectsFootprint(
  * validator on commit, so preview caching cannot bypass placement rules.
  */
 export function prepareStructurePlacement(snapshot: Omit<BuildRequest,'kind'|'gridX'|'gridY'>) {
-  const size = snapshot.mapCells;
   let prepared: {
     occupied: ReturnType<typeof occupancyIndex>;
     connected: Set<number>;
