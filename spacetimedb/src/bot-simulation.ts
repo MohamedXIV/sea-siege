@@ -5,6 +5,7 @@ import { BOT_RULES, decideBot, type BotDifficulty, type BotObservation,
 import { detectOpenBattlefieldEnemies } from "./sim/bot-perception.ts";
 import { matchStillActive, deadlineMicroseconds } from "./sim/match-outcome.ts";
 import { nextBotWakeUs } from "./sim/bot-wake.ts";
+import { wakeCannonCombat } from "./combat-wake.ts";
 import { decodeTerrainChunks } from "./sim/navigation.ts";
 import { isNavigationCellBlocked } from "./sim/collision.ts";
 import { prepareStructurePlacement, CONSTRUCTION_RULES, type StructureKind } from "./sim/construction.ts";
@@ -127,6 +128,7 @@ export const advanceBots = spacetimedb.reducer(
         .map(row => ({ x: row.gridX, y: row.gridY })),
     ];
 
+    let builtStructure=false;
     // Observe public battlefield locations and bot-owned data only.
     // Opponent wallets, queues, identities and upgrades never enter policy.
     for (const bot of bots) {
@@ -817,11 +819,13 @@ export const advanceBots = spacetimedb.reducer(
             setBalance: salvage => {
               ctx.db.factionState.id.update({ ...factionNow, salvage });
             },
-            insertStructure: row => ctx.db.structure.insert({
-              id: 0n, ...row, lastFiredAtUs: -1n, turretAngleDeg: 0,
-              level: 1, upgradeRemainingUs: 0n, upgradeStartedAtUs: 0n,
-              complete: false,
-            }).id,
+            insertStructure: row => {
+              const inserted=ctx.db.structure.insert({
+                id:0n,...row,lastFiredAtUs:-1n,turretAngleDeg:0,
+                level:1,upgradeRemainingUs:0n,upgradeStartedAtUs:0n,complete:false,
+              });
+              builtStructure=true;return inserted.id;
+            },
             scheduleCompletion: (structureId, dueAtUs) => {
               ctx.db.constructionSchedule.insert({
                 scheduledId: 0n, structureId,
@@ -837,6 +841,7 @@ export const advanceBots = spacetimedb.reducer(
         ...bot, nextDecisionUs: result.nextDecisionUs,
       });
     }
+    if(builtStructure)wakeCannonCombat(ctx,match.id);
     reschedule();
   },
 );

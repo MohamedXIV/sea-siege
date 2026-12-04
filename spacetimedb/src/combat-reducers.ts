@@ -20,6 +20,7 @@ import { dispatchMovement } from "./sim/world-command-dispatch.ts";
 import { createThreatRouting, type CellPenalty } from "./sim/bot-threat-navigation.ts";
 import { mayControlFaction } from "./sim/faction-ownership.ts";
 import { chooseDefenseTarget } from "./sim/defense-targeting.ts";
+import { hasPotentialCannonContact } from "./sim/combat-activity.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
 
 
@@ -804,8 +805,12 @@ export const advanceCombat = spacetimedb.reducer(
     const pendingAim = Array.from(ctx.db.turretAim.matchId.filter(timer.matchId)).length;
     const pendingAttacks = Array.from(ctx.db.attackOrder.matchId.filter(timer.matchId)).length;
     const pendingImpacts = Array.from(ctx.db.combatImpact.matchId.filter(timer.matchId)).length;
-    if (remaining === 0 && pendingAim === 0 && pendingAttacks === 0 &&
-        installedCannons.length === 0 && pendingImpacts === 0)
+    // Re-read geometry after lethal damage; never sleep active combat.
+    const idle=remaining===0&&pendingAim===0&&pendingAttacks===0&&pendingImpacts===0;
+    const keepDefense=idle&&activeCannons.length>0&&hasPotentialCannonContact(
+      [...ctx.db.structure.matchId.filter(timer.matchId)],
+      [...ctx.db.ship.matchId.filter(timer.matchId)]);
+    if(idle&&!keepDefense)
       ctx.db.combatSchedule.scheduledId.delete(timer.scheduledId);
     else ctx.db.combatSchedule.scheduledId.update({
       ...timer, lastTickAt: ctx.timestamp,

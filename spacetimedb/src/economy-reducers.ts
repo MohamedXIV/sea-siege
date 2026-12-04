@@ -1,12 +1,12 @@
 import { t, SenderError } from "spacetimedb/server";
-import { ScheduleAt } from "spacetimedb";
 import spacetimedb, { economySchedule } from "./schema.ts";
 import { decodeTerrainChunks } from "./sim/navigation.ts";
 import { matchStillActive } from "./sim/match-outcome.ts";
 import { mayControlFaction } from "./sim/faction-ownership.ts";
 import { dispatchHarvest, dispatchProduction } from "./sim/command-dispatch.ts";
 import { dispatchMaterialHarvest } from "./sim/material-harvest-command.ts";
-import { COMBAT_RULES, terrainLineOfSight } from "./sim/combat.ts";
+import { terrainLineOfSight } from "./sim/combat.ts";
+import { wakeCannonCombat } from "./combat-wake.ts";
 import { progressWorkshopUpgrade } from "./sim/workshop.ts";
 import {
   ADVANCED_RESOURCE_KINDS, allocateResourceDraws, materialBalanceKey,
@@ -221,17 +221,7 @@ export const advanceEconomy = spacetimedb.reducer(
     };
     const structures = Array.from(ctx.db.structure.matchId.filter(timer.matchId))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    // Also recover existing cannons published before auto-defense was added.
-    // The 1Hz economy clock safely wakes one shared combat scheduler without
-    // waiting for a new construction or a player-fired projectile.
-    if (structures.some(row => row.kind === "cannon" && row.complete && row.hp > 0) &&
-        !Array.from(ctx.db.combatSchedule.matchId.filter(timer.matchId)).length) {
-      ctx.db.combatSchedule.insert({
-        scheduledId: 0n, matchId: timer.matchId,
-        scheduledAt: ScheduleAt.interval(COMBAT_RULES.tickMicroseconds),
-        lastTickAt: ctx.timestamp,
-      });
-    }
+    // Evaluate cannon wake after production so new ships are included.
     // Progress upgrades only for complete, connected and living Workshops.
     // Newly issued upgrades cannot inherit time from before their order.
     for (const row of structures) {
@@ -497,6 +487,8 @@ export const advanceEconomy = spacetimedb.reducer(
         });
       }
     }
+    // Recovery for persisted defenses and newly launched vessels.
+    wakeCannonCombat(ctx,timer.matchId,structures);
     ctx.db.economySchedule.scheduledId.update({
       ...timer, lastTickAt: ctx.timestamp, leftoverUs: microseconds % 1_000_000n,
     });
