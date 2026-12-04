@@ -5,6 +5,7 @@ import spacetimedb, {
   ship, matchMember, factionState,
 } from "./schema.ts";
 import { deadlineMicroseconds } from "./sim/match-outcome.ts";
+import { renewLobbyExpiry, requireLobbyWithinDeadline, disarmLobbyExpiry } from "./lobby-lifecycle.ts";
 import { factionKey, mayControlFaction } from "./sim/faction-ownership.ts";
 import { matchStillActive } from "./sim/match-outcome.ts";
 export default spacetimedb;
@@ -60,6 +61,7 @@ export const createMatch = spacetimedb.reducer(
       maxSlots,
       createdAt: ctx.timestamp,
     });
+    renewLobbyExpiry(ctx, created.id);
     ctx.db.worldConfig.insert({ matchId: created.id, seed, mapCells: world.mapCells });
     for (const spawn of world.spawns) {
       ctx.db.worldSpawn.insert({
@@ -152,6 +154,7 @@ export const joinMatch = spacetimedb.reducer(
   (ctx, { matchId }) => {
     const lobby = ctx.db.match.id.find(matchId);
     if (!lobby || lobby.phase !== "lobby") throw new SenderError("Lobby unavailable");
+    requireLobbyWithinDeadline(ctx, matchId);
     const occupied = new Set(Array.from(ctx.db.factionState.matchId.filter(matchId))
       .map(row => row.slot));
     for (const member of ctx.db.matchMember.matchId.filter(matchId)) {
@@ -189,6 +192,7 @@ export const joinMatch = spacetimedb.reducer(
         completeAtUs: ctx.timestamp.microsSinceUnixEpoch,
       });
     }
+    renewLobbyExpiry(ctx, matchId);
     const x = spawn.gridX - 1.5;
     const y = spawn.gridY + 1.5;
     ctx.db.ship.insert({
@@ -220,6 +224,8 @@ export const startMatch = spacetimedb.reducer(
     if (!lobby.host.isEqual(ctx.sender)) throw new SenderError("Only the host may start");
     const occupiedFactions = Array.from(ctx.db.factionState.matchId.filter(matchId));
     if (occupiedFactions.length < 2) throw new SenderError("Need at least two actual members");
+    requireLobbyWithinDeadline(ctx, matchId);
+    disarmLobbyExpiry(ctx, matchId);
     const startUs = ctx.timestamp.microsSinceUnixEpoch;
     ctx.db.match.id.update({ ...lobby, phase: "active", startedAtUs: startUs });
     const deadlineUs = deadlineMicroseconds(startUs);
@@ -834,6 +840,7 @@ export { myAttackOrders, myBattleProjectiles, myBattleImpacts } from "./combat-v
 export { finishMatchAtDeadline } from "./match-reducers.ts";
 export { myCompletedStandings } from "./match-result-views.ts";
 export { publicLobbies, myMatches } from "./match-discovery-views.ts";
+export { cancelLobby, expireLobby } from "./lobby-lifecycle.ts";
 export { refitShip } from "./ship-refit-reducers.ts";
 export { myShipRefits } from "./ship-refit-views.ts";
 export { myProductionJobs } from "./production-views.ts";

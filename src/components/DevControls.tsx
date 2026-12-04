@@ -129,6 +129,22 @@ export function DevControls() {
     }
   };
 
+  const handleCancel = async () => {
+    if (activeMatchId === null || isActing) return;
+    setIsActing(true);
+    setActionError(null);
+    try {
+      await client.cancelLobby(activeMatchId);
+      setShowBrowser(true);
+      setPlayer2Joined(false);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Could not cancel lobby");
+    } finally {
+      setIsActing(false);
+    }
+  };
+
+  const closedLobby = activeMatch?.phase === "cancelled" || activeMatch?.phase === "expired";
   const isHost =
     activeMatch && identity
       ? activeMatch.host.toHexString() === identity
@@ -261,7 +277,7 @@ export function DevControls() {
           </div>
 
           {/* Faction Telemetry */}
-          {myFaction && (
+          {myFaction && !closedLobby && (
             <div className="grid grid-cols-4 gap-1.5 text-center text-xs">
               <div className="bg-slate-900/60 p-2 rounded border border-border/40">
                 <div className="text-slate-400 text-[10px] uppercase">Salvage</div>
@@ -327,6 +343,10 @@ export function DevControls() {
                   >
                     <Play className="size-4" /> Start Match
                   </Button>
+                  <Button size="sm" variant="outline" disabled={isActing || status !== "connected"}
+                    onClick={() => void handleCancel()} className="w-full text-rose-300 border-rose-800">
+                    Cancel lobby
+                  </Button>
                 </>
               ) : (
                 <div className="text-xs text-center text-amber-300/90 bg-amber-950/20 border border-amber-800/30 py-2 rounded-md">
@@ -335,6 +355,10 @@ export function DevControls() {
               )}
             </div>
           )}
+
+          {closedLobby && <p role="status" className="text-xs text-amber-300">
+            {activeMatch.phase === "expired" ? "This lobby expired due to inactivity." : "The host cancelled this lobby."} No match result was recorded.
+          </p>}
 
           {/* Active Match Controls / Instructions */}
           {activeMatch.phase === "active" && (
@@ -449,7 +473,7 @@ export function DevControls() {
                     <span>Match #{m.id.toString()} <span className="uppercase text-slate-400">{m.phase}</span></span>
                     <Button size="sm" variant="outline" className="h-6 text-[11px]"
                       disabled={isActing || status !== "connected"} onClick={() => handleJoin(m.id)}>
-                      {m.phase === "finished" ? "Results" : "Resume"}
+                      {m.phase === "finished" ? "Results" : m.phase === "expired" || m.phase === "cancelled" ? "View" : "Resume"}
                     </Button>
                   </div>
                 ))}

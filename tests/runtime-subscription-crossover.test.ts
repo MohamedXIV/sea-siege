@@ -33,6 +33,7 @@ function latencySummary(samples:CommandSample[]){
 }
 const roster=fanout?["hard","normal","easy","hard"]:["hard","normal","easy","hard","normal","easy","hard"];
 const sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
+// Discovery is separate from authorized match metadata; both are control-plane subscriptions.
 const control=["SELECT * FROM public_lobbies","SELECT * FROM my_matches","SELECT * FROM my_memberships","SELECT * FROM my_faction_states"];
 const accessor=(q:string)=>q.slice("SELECT * FROM ".length).replace(/_([a-z])/g,(_,c:string)=>c.toUpperCase());
 type Wire={messages:number;bytes:number};

@@ -75,13 +75,13 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     writeFileSync(reportDir+"/"+name+".prom",body);
     return body;
   };
-  async function connect(){
+  async function connect(reconnectToken?:string){
     const wire={messages:0,payloadBytes:0},counts:Record<string,Counts>={},errors:string[]=[];
     activeWire=wire;
     let identity="",token="",connected=false,applied=false;
     const start=performance.now();
     const conn=DbConnection.builder().withUri(host).withDatabaseName(database)
-      .withCompression("gzip")
+      .withToken(reconnectToken).withCompression("gzip")
       .onConnect((_,id,authToken)=>{identity=id.toHexString();token=authToken;connected=true;})
       .onConnectError((_,err)=>errors.push(String(err)))
       .onDisconnect((_,err)=>{if(!closing)errors.push("unexpected disconnect "+String(err));})
@@ -230,6 +230,16 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       writeFileSync(reportDir+"/full-report.json",JSON.stringify(result,null,2)+"\n");
       console.log("RUNTIME_FULL "+JSON.stringify({profile,finished,quiet}));
       expect(quiet,"no scheduled work after all matches finish").toEqual([]);
+      // Same identity on a new socket must recover private historical metadata and standings.
+      const original=matches[0]!;
+      const reloaded=await connect(original.client.token);
+      expect(reloaded.identity).toBe(original.client.identity);
+      expect(rows(reloaded,"myMatches").map(row=>[row.id,row.phase])).toEqual([[original.id,"finished"]]);
+      expect(rows(reloaded,"myCompletedStandings")).toHaveLength(original.slots);
+      await reloaded.conn.reducers.createMatch({maxSlots:2});
+      await until(()=>rows(reloaded,"myMatches").length===2,"fresh rematch and durable old results");
+      expect(rows(reloaded,"myCompletedStandings")).toHaveLength(original.slots);
+      expect(rows(outsider,"myMatches")).toEqual([]);
       return;
     }
     // All matches have started. Separate lobby/start burst from the measured window.
@@ -293,6 +303,44 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     if(quality&&quality.status==="degraded"){
       console.warn("RUNTIME_LOAD_DEGRADED "+JSON.stringify(quality.issues));
       if(profile==="1"||profile==="5")expect(quality.issues).toEqual([]);
+    }
+    if(profile==="smoke"){
+      const lobbyHost=await connect(), guest=await connect();
+      await lobbyHost.conn.reducers.createMatch({maxSlots:3});
+      await until(()=>rows(lobbyHost,"myMatches").length===1,"new lobby");
+      const id=rows(lobbyHost,"myMatches")[0].id as bigint;
+      const listed=()=>rows(outsider,"publicLobbies").find(row=>row.id===id);
+      await until(()=>listed()?.occupiedSlots===1,"public lobby insertion");
+      await guest.conn.reducers.joinMatch({matchId:id});
+      await until(()=>listed()?.occupiedSlots===2,"public occupancy update");
+      await lobbyHost.conn.reducers.addBot({matchId:id,difficulty:"normal"});
+      await until(()=>!listed(),"full lobby disappears");
+      await lobbyHost.conn.reducers.removeBot({matchId:id,slot:2});
+      await until(()=>listed()?.occupiedSlots===2,"removed bot reopens lobby");
+      await expect(guest.conn.reducers.cancelLobby({matchId:id})).rejects.toThrow();
+      await lobbyHost.conn.reducers.startMatch({matchId:id});
+      await until(()=>!listed()&&rows(guest,"myMatches").some(row=>row.id===id&&row.phase==="active"),"non-full start removes public lobby");
+      await expect(lobbyHost.conn.reducers.cancelLobby({matchId:id})).rejects.toThrow();
+      await lobbyHost.conn.reducers.createMatch({maxSlots:2});
+      await until(()=>rows(lobbyHost,"myMatches").length===2,"second lobby");
+      const cancelId=rows(lobbyHost,"myMatches").find(row=>row.id!==id).id as bigint;
+      await until(()=>rows(outsider,"publicLobbies").some(row=>row.id===cancelId),"cancellable lobby advertised");
+      await lobbyHost.conn.reducers.cancelLobby({matchId:cancelId});
+      await until(()=>rows(lobbyHost,"myMatches").some(row=>row.id===cancelId&&row.phase==="cancelled")&&
+        !rows(outsider,"publicLobbies").some(row=>row.id===cancelId),"cancellation invalidation");
+      await expect(guest.conn.reducers.joinMatch({matchId:cancelId})).rejects.toThrow();
+      expect(rows(lobbyHost,"myCompletedStandings").some(row=>row.matchId===cancelId)).toBe(false);
+      expect(rows(lobbyHost,"myShips").some(row=>row.matchId===cancelId)).toBe(false);
+      expect(rows(outsider,"myMatches")).toEqual([]);
+      const reloaded=await connect(lobbyHost.token);
+      expect(reloaded.identity).toBe(lobbyHost.identity);
+      expect(rows(reloaded,"myMatches").map(row=>row.phase).sort()).toEqual(["active","cancelled"]);
+      let denied=false, applied=false;
+      outsider.conn.subscriptionBuilder().onError(()=>{denied=true;}).onApplied(()=>{applied=true;}).subscribe("SELECT * FROM match");
+      await until(()=>denied||applied,"private table subscription rejection");
+      expect(denied).toBe(true);
+      expect(applied).toBe(false);
+      console.log("LOBBY_LIFECYCLE_SMOKE: occupancy, non-full start, cancellation, same-token reload, outsider denial passed");
     }
   }finally{
     closing=true;for(const conn of conns)conn.disconnect();

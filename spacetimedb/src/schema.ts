@@ -407,6 +407,17 @@ export const matchDeadline = table(
   },
 );
 
+/** One idle-expiry wake per lobby. Its unique match key bounds pending work. */
+export const lobbyExpiry = table(
+  { name: "lobby_expiry" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    matchId: t.u64().unique(),
+    scheduledAt: t.scheduleAt(),
+    deadlineUs: t.i64(),
+  },
+);
+
 /** Single bounded server-only strategy timer per match, never one per bot. */
 export const botSchedule = table(
   { name: "bot_schedule" },
@@ -423,6 +434,6 @@ const spacetimedb = schema({
   materialNode, materialBalance, materialHarvestOrder,
   structure, constructionSchedule,
   harvestOrder, productionOrder, economySchedule, projectile, combatImpact, combatSchedule, turretAim,
-  attackOrder, matchFinalStanding, matchDeadline, botSchedule,
+  attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
 });
 export default spacetimedb;

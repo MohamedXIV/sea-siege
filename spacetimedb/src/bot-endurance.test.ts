@@ -54,6 +54,12 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number, opti
     new ConnectionId(1n),
   );
   const internal = TestAuth.internal();
+  // Anchor before creating the lobby so the real idle expiry is respected.
+  let initialUs = 0n;
+  test.withReducerTx(internal, ctx => { initialUs = ctx.timestamp.microsSinceUnixEpoch; });
+  const initialDelta = FIXED_START_US - initialUs;
+  expect(initialDelta >= 0n).toBe(true);
+  test.clock.advance(TimeDuration.fromMillis(Number((initialDelta + 999n) / 1000n)));
   test.withReducerTx(host, ctx => moduleExports.createMatch(ctx, { maxSlots: slots }));
   const lobby = [...test.db.match.iter()][0]!;
   const matchId = lobby.id;
@@ -88,11 +94,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number, opti
     }
   });
 
-  // Policy seeds currently include absolute strategic epochs. Anchor fixture
-  // time to the same epoch across runs; don't depend on the host wall clock.
-  const delta = FIXED_START_US - lobby.createdAt.microsSinceUnixEpoch;
-  expect(delta >= 0n).toBe(true);
-  test.clock.advance(TimeDuration.fromMillis(Number((delta + 999n) / 1000n)));
+  // Clock is already anchored before lobby creation.
   for (let slot = 1; slot < slots; slot++) {
     const difficulty = difficultyAt(slot);
     test.withReducerTx(host, ctx => moduleExports.addBot(ctx, { matchId, difficulty }));

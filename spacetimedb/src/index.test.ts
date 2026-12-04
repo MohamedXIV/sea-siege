@@ -3,6 +3,7 @@ import { ConnectionId, TimeDuration } from "spacetimedb";
 import { createModuleTestHarness, TestAuth } from "spacetimedb/server/test-utils";
 import spacetimedb, * as moduleExports from "./index";
 import { generateDeterministicWorld } from "./sim/worldgen.ts";
+import { LOBBY_RULES } from "./sim/lobby-policy.ts";
 
 const auth = (subject: string, connectionId: bigint) =>
   TestAuth.fromJwtPayload(
@@ -2450,4 +2451,86 @@ it("separates open lobby discovery from member-only match metadata and durable h
   expect(mine(alice).map(row => row.id).sort()).toEqual([id, next.id].sort());
   expect(mine(bob).map(row => row.id)).toEqual([id]);
   expect(mine(eve)).toEqual([]);
+});
+
+
+it("renews one lobby timer on meaningful mutations and rejects stale or early expiry", () => {
+  const test = createModuleTestHarness(spacetimedb, moduleExports);
+  const host = auth("expiry-host", 801n), guest = auth("expiry-guest", 802n), stranger = auth("expiry-stranger", 803n);
+  const internal = TestAuth.internal();
+  test.withReducerTx(host, ctx => moduleExports.createMatch(ctx, { maxSlots: 4 }));
+  const id = [...test.db.match.iter()][0]!.id;
+  const timer = () => test.db.lobbyExpiry.matchId.find(id)!;
+  const first = timer();
+  expect(first.deadlineUs - test.db.match.id.find(id)!.createdAt.microsSinceUnixEpoch)
+    .toBe(BigInt(LOBBY_RULES.idleTimeoutMs) * 1000n);
+  expect(() => test.withReducerTx(stranger, ctx => moduleExports.expireLobby(ctx, { arg: first }))).toThrow("internal-only");
+  expect(() => test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg: first }))).toThrow("not elapsed");
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  expect(() => test.withReducerTx(guest, ctx => moduleExports.addBot(ctx, { matchId: id, difficulty: "normal" }))).toThrow("Only the host");
+  expect(timer()).toEqual(first);
+  test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: id }));
+  const joined = timer();
+  expect(joined.scheduledId).not.toBe(first.scheduledId);
+  expect(joined.deadlineUs).toBe(first.deadlineUs + 1_000_000n);
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: id }));
+  expect(timer()).toEqual(joined);
+  test.withReducerTx(host, ctx => moduleExports.addBot(ctx, { matchId: id, difficulty: "normal" }));
+  const added = timer();
+  expect(added.scheduledId).not.toBe(joined.scheduledId);
+  test.withReducerTx(host, ctx => moduleExports.removeBot(ctx, { matchId: id, slot: 2 }));
+  const renewed = timer();
+  expect(renewed.scheduledId).not.toBe(added.scheduledId);
+  expect(test.db.lobbyExpiry.count()).toBe(1n);
+  test.clock.advance(TimeDuration.fromMillis(LOBBY_RULES.idleTimeoutMs - 2000));
+  test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg: first }));
+  expect(timer()).toEqual(renewed);
+  expect(test.db.match.id.find(id)?.phase).toBe("lobby");
+  test.clock.advance(TimeDuration.fromMillis(2000));
+  expect(() => test.withReducerTx(stranger, ctx => moduleExports.joinMatch(ctx, { matchId: id }))).toThrow("Lobby expired");
+  expect(() => test.withReducerTx(host, ctx => moduleExports.startMatch(ctx, { matchId: id }))).toThrow("Lobby expired");
+  test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg: renewed }));
+  test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg: renewed }));
+  expect(test.db.match.id.find(id)?.phase).toBe("expired");
+  expect(test.db.lobbyExpiry.count()).toBe(0n);
+  expect(moduleExports.publicLobbies(test.viewContext(stranger))).toEqual([]);
+  expect(moduleExports.myCompletedStandings(test.viewContext(host))).toEqual([]);
+  expect(moduleExports.myShips(test.viewContext(host))).toEqual([]);
+  expect(moduleExports.myStructures(test.viewContext(guest))).toEqual([]);
+  expect(moduleExports.myMaterialBalances(test.viewContext(host))).toEqual([]);
+  expect([...test.db.ship.matchId.filter(id)]).toHaveLength(2);
+  expect([...test.db.matchMember.matchId.filter(id)]).toHaveLength(2);
+});
+
+it("host cancellation and starting a lobby disarm only their own timers", () => {
+  const test = createModuleTestHarness(spacetimedb, moduleExports);
+  const host = auth("cancel-host", 811n), guest = auth("cancel-guest", 812n), internal = TestAuth.internal();
+  const create = () => {
+    test.withReducerTx(host, ctx => moduleExports.createMatch(ctx, { maxSlots: 4 }));
+    return [...test.db.match.iter()].at(-1)!.id;
+  };
+  const cancelled = create(), active = create(), idle = create();
+  test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: cancelled }));
+  const cancelTimer = test.db.lobbyExpiry.matchId.find(cancelled)!;
+  expect(() => test.withReducerTx(guest, ctx => moduleExports.cancelLobby(ctx, { matchId: cancelled }))).toThrow("Lobby unavailable");
+  test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: cancelled }));
+  test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: cancelled }));
+  expect(test.db.match.id.find(cancelled)?.phase).toBe("cancelled");
+  expect(test.db.lobbyExpiry.matchId.find(cancelled)).toBeUndefined();
+  test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: active }));
+  const startTimer = test.db.lobbyExpiry.matchId.find(active)!;
+  test.withReducerTx(host, ctx => moduleExports.startMatch(ctx, { matchId: active }));
+  expect(test.db.lobbyExpiry.matchId.find(active)).toBeUndefined();
+  expect(() => test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: active }))).toThrow("Lobby unavailable");
+  expect(test.db.lobbyExpiry.matchId.find(idle)).toBeDefined();
+  test.clock.advance(TimeDuration.fromMillis(LOBBY_RULES.idleTimeoutMs));
+  for (const arg of [cancelTimer, startTimer]) test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg }));
+  expect(test.db.match.id.find(active)?.phase).toBe("active");
+  expect(test.db.match.id.find(cancelled)?.phase).toBe("cancelled");
+  expect(test.db.match.id.find(idle)?.phase).toBe("lobby");
+  expect(test.db.matchDeadline.count()).toBe(1n);
+  expect(test.db.lobbyExpiry.count()).toBe(1n);
+  expect(moduleExports.myCompletedStandings(test.viewContext(host))).toEqual([]);
+  expect(() => test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: cancelled }))).toThrow("Lobby unavailable");
 });

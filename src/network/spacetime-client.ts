@@ -807,6 +807,13 @@ export class SpacetimeClient {
     this.notify();
   }
 
+  async cancelLobby(matchId: bigint): Promise<void> {
+    if (!this.conn || this.status !== "connected") {
+      throw new Error("Cannot cancel lobby: not connected to SpacetimeDB");
+    }
+    await this.conn.reducers.cancelLobby({ matchId });
+  }
+
   async startMatch(matchId: bigint): Promise<void> {
     if (!this.conn || this.status !== "connected") {
       throw new Error("Cannot start match: not connected to SpacetimeDB");
