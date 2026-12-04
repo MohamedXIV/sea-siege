@@ -1,12 +1,12 @@
 import { schema, table, t } from "spacetimedb/server";
 
-/** Private authoritative Sea Siege tables. Only non-sensitive match metadata is public. */
-const match = table(
-  { name: "match", public: true },
+/** Canonical match metadata is private; discovery and member history use separate views. */
+export const match = table(
+  { name: "match" },
   {
     id: t.u64().primaryKey().autoInc(),
     host: t.identity(),
-    phase: t.string(),
+    phase: t.string().index("btree"),
     maxSlots: t.u32(),
     winnerSlot: t.i32(), // -1 for draw/unresolved
     victoryReason: t.string(),

@@ -1,0 +1,34 @@
+import { t } from "spacetimedb/server";
+import spacetimedb, { match } from "./schema.ts";
+
+const discoverableLobby = t.row("DiscoverableLobby", {
+  id: t.u64().primaryKey(),
+  maxSlots: t.u32(),
+  occupiedSlots: t.u32(),
+});
+
+/** Shared, minimal joinable catalogue. Existing lobbies are open by design;
+ * a future private-lobby policy must be enforced here AND in joinMatch.
+ * No host identities, finished matches or private result fields. */
+export const publicLobbies = spacetimedb.anonymousView(
+  { name: "public_lobbies", public: true },
+  t.array(discoverableLobby),
+  ctx => {
+    const rows: Array<{ id: bigint; maxSlots: number; occupiedSlots: number }> = [];
+    for (const lobby of ctx.db.match.phase.filter("lobby")) {
+      const occupiedSlots = Array.from(ctx.db.factionState.matchId.filter(lobby.id)).length;
+      if (occupiedSlots < lobby.maxSlots)
+        rows.push({ id: lobby.id, maxSlots: lobby.maxSlots, occupiedSlots });
+    }
+    return rows;
+  },
+);
+
+/** Member-only metadata across the match lifecycle, including durable results. */
+export const myMatches = spacetimedb.view(
+  { name: "my_matches", public: true },
+  t.array(match.rowType),
+  ctx => ctx.from.matchMember
+    .where(member => member.identity.eq(ctx.sender))
+    .rightSemijoin(ctx.from.match, (member, row) => member.matchId.eq(row.id)),
+);

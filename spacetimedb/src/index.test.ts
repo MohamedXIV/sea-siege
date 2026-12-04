@@ -2418,3 +2418,36 @@ it("finished own-world views close without deleting history and a fresh lobby re
   expect(moduleExports.myCompletedStandings(test.viewContext(alice))).toEqual(standings);
   expect(test.runQuery(moduleExports.myMemberships(test.viewContext(alice)))).toHaveLength(2);
 });
+
+
+it("separates open lobby discovery from member-only match metadata and durable history", () => {
+  const test = createModuleTestHarness(spacetimedb, moduleExports);
+  const alice = auth("discovery-host", 741n), bob = auth("discovery-guest", 742n), eve = auth("discovery-outsider", 743n);
+  const discovery = () => moduleExports.publicLobbies(test.viewContext(eve));
+  const mine = (who: typeof alice) => test.runQuery(moduleExports.myMatches(test.viewContext(who)));
+  test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 2 }));
+  const id = [...test.db.match.iter()][0]!.id;
+  expect(discovery()).toEqual([{ id, maxSlots: 2, occupiedSlots: 1 }]);
+  expect(mine(eve)).toEqual([]);
+  expect(mine(alice).map(row => row.id)).toEqual([id]);
+  test.withReducerTx(bob, ctx => moduleExports.joinMatch(ctx, { matchId: id }));
+  expect(discovery()).toEqual([]);
+  expect(mine(bob).map(row => row.id)).toEqual([id]);
+  test.withReducerTx(alice, ctx => moduleExports.startMatch(ctx, { matchId: id }));
+  expect(mine(alice)[0]?.phase).toBe("active");
+  expect(mine(eve)).toEqual([]);
+  test.clock.advance(TimeDuration.fromMillis(720_000));
+  const deadline = [...test.db.matchDeadline.matchId.filter(id)][0]!;
+  test.withReducerTx(TestAuth.internal(), ctx => moduleExports.finishMatchAtDeadline(ctx, { arg: deadline }));
+  expect(mine(alice)[0]?.phase).toBe("finished");
+  expect(mine(bob)[0]?.phase).toBe("finished");
+  expect(mine(eve)).toEqual([]);
+  expect(discovery()).toEqual([]);
+  expect(moduleExports.myCompletedStandings(test.viewContext(alice))).toHaveLength(2);
+  test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 4 }));
+  const next = [...test.db.match.iter()].find(row => row.id !== id)!;
+  expect(discovery()).toEqual([{ id: next.id, maxSlots: 4, occupiedSlots: 1 }]);
+  expect(mine(alice).map(row => row.id).sort()).toEqual([id, next.id].sort());
+  expect(mine(bob).map(row => row.id)).toEqual([id]);
+  expect(mine(eve)).toEqual([]);
+});

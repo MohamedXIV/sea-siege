@@ -20,6 +20,7 @@ export function DevControls() {
     identity,
     error,
     matches,
+    myMatches,
     activeMatchId,
     activeMatch,
     myMembership,
@@ -399,14 +400,14 @@ export function DevControls() {
           <div className="space-y-2 border-t border-border/60 pt-3">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <span className="font-semibold text-slate-300 flex items-center gap-1.5">
-                <Users className="size-3.5 text-cyan-400" /> Active / Open Matches
+                <Users className="size-3.5 text-cyan-400" /> Open Lobbies
               </span>
               <span>{matches.length} found</span>
             </div>
 
             {matches.length === 0 ? (
               <div className="text-xs text-slate-500 py-3 text-center bg-slate-900/40 rounded border border-border/30">
-                No active matches in database. Create one above!
+                No open lobbies. Create one above!
               </div>
             ) : (
               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -418,7 +419,7 @@ export function DevControls() {
                     <div>
                       <span className="font-bold text-slate-200">Match #{m.id.toString()}</span>
                       <span className="ml-2 text-[10px] text-slate-400 uppercase font-mono">
-                        [{m.phase}]
+                        {m.occupiedSlots}/{m.maxSlots}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -437,6 +438,24 @@ export function DevControls() {
               </div>
             )}
           </div>
+
+          {/* Authorized personal history is separate from public discovery. */}
+          {myMatches.length > 0 && (
+            <div className="space-y-2 border-t border-border/60 pt-3">
+              <div className="text-xs font-semibold text-slate-300">My Matches</div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {[...myMatches].sort((a, b) => a.id > b.id ? -1 : a.id < b.id ? 1 : 0).map(m => (
+                  <div key={m.id.toString()} className="flex items-center justify-between p-2 rounded bg-slate-900/70 border border-border/40 text-xs">
+                    <span>Match #{m.id.toString()} <span className="uppercase text-slate-400">{m.phase}</span></span>
+                    <Button size="sm" variant="outline" className="h-6 text-[11px]"
+                      disabled={isActing || status !== "connected"} onClick={() => handleJoin(m.id)}>
+                      {m.phase === "finished" ? "Results" : "Resume"}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Manual ID Join */}
           <div className="flex gap-2 pt-1 border-t border-border/40">

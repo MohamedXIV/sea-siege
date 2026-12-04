@@ -31,7 +31,8 @@ function connectClient(name: string, token?: string): Promise<ConnectedSession> 
             appliedReject(new Error(`[${name}] Subscription failed: ${JSON.stringify(ctx)}`));
           })
           .subscribe([
-            "SELECT * FROM match",
+            "SELECT * FROM public_lobbies",
+            "SELECT * FROM my_matches",
             "SELECT * FROM my_memberships",
             "SELECT * FROM my_ships",
             "SELECT * FROM my_structures",
@@ -80,6 +81,9 @@ describe("P0 Two-Client Connected Multiplayer Slice", () => {
     await clientB.applied;
     expect(clientB.identity).not.toBe(clientA.identity);
 
+    await waitFor(() => Array.from(clientB.conn.db.publicLobbies.iter()).some(row => row.id === matchId));
+    expect(Array.from(clientB.conn.db.myMatches.iter()).some(row => row.id === matchId)).toBe(false);
+
     // 3. Client B joins the same match
     await clientB.conn.reducers.joinMatch({ matchId });
     await waitFor(() =>
@@ -90,16 +94,16 @@ describe("P0 Two-Client Connected Multiplayer Slice", () => {
 
     // 4. Both clients receive correct lobby state
     await waitFor(() => {
-      const mA = Array.from(clientA.conn.db.match.iter()).find((m) => m.id === matchId);
-      const mB = Array.from(clientB.conn.db.match.iter()).find((m) => m.id === matchId);
+      const mA = Array.from(clientA.conn.db.myMatches.iter()).find((m) => m.id === matchId);
+      const mB = Array.from(clientB.conn.db.myMatches.iter()).find((m) => m.id === matchId);
       return mA?.phase === "lobby" && mB?.phase === "lobby";
     });
 
     // 5. Client A starts the match
     await clientA.conn.reducers.startMatch({ matchId });
     await waitFor(() => {
-      const mA = Array.from(clientA.conn.db.match.iter()).find((m) => m.id === matchId);
-      const mB = Array.from(clientB.conn.db.match.iter()).find((m) => m.id === matchId);
+      const mA = Array.from(clientA.conn.db.myMatches.iter()).find((m) => m.id === matchId);
+      const mB = Array.from(clientB.conn.db.myMatches.iter()).find((m) => m.id === matchId);
       return mA?.phase === "active" && mB?.phase === "active";
     });
 

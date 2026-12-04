@@ -33,7 +33,7 @@ function latencySummary(samples:CommandSample[]){
 }
 const roster=fanout?["hard","normal","easy","hard"]:["hard","normal","easy","hard","normal","easy","hard"];
 const sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
-const control=["SELECT * FROM match","SELECT * FROM my_memberships","SELECT * FROM my_faction_states"];
+const control=["SELECT * FROM public_lobbies","SELECT * FROM my_matches","SELECT * FROM my_memberships","SELECT * FROM my_faction_states"];
 const accessor=(q:string)=>q.slice("SELECT * FROM ".length).replace(/_([a-z])/g,(_,c:string)=>c.toUpperCase());
 type Wire={messages:number;bytes:number};
 type Handle=ReturnType<ReturnType<DbConnection["subscriptionBuilder"]>["subscribe"]>;
@@ -46,8 +46,8 @@ async function until(predicate:()=>boolean,label:string,timeout=30000){
 it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossover "+order,async()=>{
  expect(["ABBA","BAAB"]).toContain(order);
  const all=[...readFileSync("src/network/spacetime-client.ts","utf8").matchAll(/"(SELECT \* FROM [a-z_]+)"/g)].map(m=>m[1]!);
- expect(new Set(all).size).toBe(18);
- expect(all).toHaveLength(18);
+ expect(new Set(all).size).toBe(19);
+ expect(all).toHaveLength(19);
  for(const q of control)expect(all).toContain(q);
  const extra=all.filter(q=>!control.includes(q));
  expect(extra).toHaveLength(15);
@@ -104,10 +104,10 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
    writeFileSync(reportDir+"/"+label+".prom",body);return body;
  }
  const scoped=(c:Client,full:boolean)=>{
-   for(const q of all.filter(q=>q!=="SELECT * FROM match")){
+   for(const q of all.filter(q=>q!=="SELECT * FROM public_lobbies")){
      const data=rows(c,accessor(q));
      if(c.matchId===undefined||(!full&&extra.includes(q)))expect(data,q).toHaveLength(0);
-     else expect(data.every(row=>row.matchId===c.matchId),q).toBe(true);
+     else expect(data.every(row=>(q==="SELECT * FROM my_matches"?row.id:row.matchId)===c.matchId),q).toBe(true);
    }
    if(c.matchId===undefined)return;
    // Within-match privacy: own ledgers, hulls and structures must never
@@ -136,7 +136,7 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
    }
  };
  const state=(c:Client)=>{
-   const m=rows(c,"match").find(r=>r.id===c.matchId),f=rows(c,"myFactionStates")[0];
+   const m=rows(c,"myMatches").find(r=>r.id===c.matchId),f=rows(c,"myFactionStates")[0];
    return {matchId:String(c.matchId),phase:m?.phase,eliminated:f?.eliminated,
      gathered:String(f?.totalSalvageGathered??0),
      visibleShips:c.extra?rows(c,"myGeminiShips").length:null,

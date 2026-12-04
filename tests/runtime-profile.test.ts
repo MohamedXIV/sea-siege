@@ -28,7 +28,7 @@ async function until(predicate:()=>boolean,label:string,ms=15000){
   }
 }
 const queries=[
-  "match","my_memberships","my_ships","my_structures","my_faction_states",
+  "public_lobbies","my_matches","my_memberships","my_ships","my_structures","my_faction_states",
   "my_visible_enemies","my_gemini_world_chunks","my_gemini_salvage",
   "my_gemini_ships","my_gemini_structures","my_material_deposits",
   "my_material_balances","my_ship_refits","my_production_jobs",
@@ -38,7 +38,7 @@ const scoped=queries.slice(1).map(q=>q.slice("SELECT * FROM ".length)
   .replace(/_([a-z])/g,(_,c:string)=>c.toUpperCase()));
 type Counts={insert:number;update:number;delete:number};
 type Wire={messages:number;payloadBytes:number};
-type Client={conn:DbConnection;identity:string;counts:Record<string,Counts>;
+type Client={conn:DbConnection;identity:string;token:string;counts:Record<string,Counts>;
   wire:Wire;errors:string[];connectMs:number;subscriptionMs:number};
 
 it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent matches",async()=>{
@@ -78,11 +78,11 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
   async function connect(){
     const wire={messages:0,payloadBytes:0},counts:Record<string,Counts>={},errors:string[]=[];
     activeWire=wire;
-    let identity="",connected=false,applied=false;
+    let identity="",token="",connected=false,applied=false;
     const start=performance.now();
     const conn=DbConnection.builder().withUri(host).withDatabaseName(database)
       .withCompression("gzip")
-      .onConnect((_,id)=>{identity=id.toHexString();connected=true;})
+      .onConnect((_,id,authToken)=>{identity=id.toHexString();token=authToken;connected=true;})
       .onConnectError((_,err)=>errors.push(String(err)))
       .onDisconnect((_,err)=>{if(!closing)errors.push("unexpected disconnect "+String(err));})
       .build();
@@ -90,7 +90,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     await until(()=>connected||errors.length>0,"connect");
     expect(errors).toEqual([]);
     const connectMs=performance.now()-start;
-    for(const name of ["match",...scoped]){
+    for(const name of ["publicLobbies",...scoped]){
       const table=(conn.db as any)[name];
       if(!table)throw Error("Generated binding missing: "+name);
       const count=counts[name]={insert:0,update:0,delete:0};
@@ -103,7 +103,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       .onError(()=>errors.push("subscription failed")).subscribe(queries);
     await until(()=>applied||errors.length>0,"subscriptions");
     expect(errors).toEqual([]);
-    const client={conn,identity,counts,wire,errors,connectMs,subscriptionMs:performance.now()-subStart};
+    const client={conn,identity,token,counts,wire,errors,connectMs,subscriptionMs:performance.now()-subStart};
     clients.push(client);activeWire=undefined;return client;
   }
   const rows=(client:Client,name:string):any[]=>Array.from((client.conn.db as any)[name].iter());
@@ -111,12 +111,12 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     for(const name of scoped){
       const data=rows(client,name);
       if(id===undefined)expect(data,name).toHaveLength(0);
-      else expect(data.every(row=>row.matchId===id),name).toBe(true);
+      else expect(data.every(row=>(name==="myMatches"?row.id:row.matchId)===id),name).toBe(true);
     }
   };
   const sample=(client:Client,id:bigint)=>{
     const ships=rows(client,"myGeminiShips"),structures=rows(client,"myGeminiStructures");
-    return {phase:rows(client,"match").find(row=>row.id===id)?.phase,
+    return {phase:rows(client,"myMatches").find(row=>row.id===id)?.phase,
       ships:ships.length,structures:structures.length,
       botStructures:structures.filter(row=>row.ownerSlot!==0).length,
       completeBotStructures:structures.filter(row=>row.ownerSlot!==0&&row.complete).length,
@@ -138,15 +138,25 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     for(let n=0;n<clientCount;n++)await connect();
     expect(new Set(clients.map(c=>c.identity)).size).toBe(clientCount);
     const outsider=clients.at(-1)!;
+    expect(rows(outsider,"myMatches")).toEqual([]);
     for(const [index,roster] of rosters.entries()){
       const client=clients[index]!,slots=roster.length+1;
       await client.conn.reducers.createMatch({maxSlots:slots});
       await until(()=>rows(client,"myMemberships").length===1,"membership");
       const id=rows(client,"myMemberships")[0].matchId as bigint;
+      await until(()=>rows(outsider,"publicLobbies").some(row=>row.id===id),"public open lobby");
+      expect(rows(outsider,"myMatches")).toEqual([]);
       for(const difficulty of roster)await client.conn.reducers.addBot({matchId:id,difficulty});
       matches.push({client,id,difficulty:roster.length===1?roster[0]!:"mixed-eight",slots});
     }
     expect(new Set(matches.map(m=>m.id)).size).toBe(rosters.length);
+    if(profile==="smoke"){
+      const sql=(query:string)=>fetch(host+"/v1/database/"+database+"/sql",{method:"POST",headers:{Authorization:"Bearer "+outsider.token,"Content-Type":"text/plain"},body:query,signal:AbortSignal.timeout(5000)});
+      const allowed=await sql("SELECT * FROM public_lobbies");
+      expect(allowed.ok,"outsider SQL access to public view").toBe(true);
+      const forbidden=await sql("SELECT * FROM match");
+      expect(forbidden.ok,"outsider must not read canonical match table").toBe(false);
+    }
     // No fake bot identities, no admin mutation, no direct scheduler call.
     await metrics("pre-start");
     const startRequested=performance.now();
@@ -158,12 +168,13 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       scopedIsolation(m.client,m.id);
     }
     scopedIsolation(outsider);
+    await until(()=>rows(outsider,"publicLobbies").length===0,"lobby removal");
     if(full){
       const begun=performance.now();
       let previous=await metrics("full-start");
       let previousAt=performance.now();
       const windows:unknown[]=[];
-      const isFinished=()=>matches.every(m=>rows(m.client,"match").find(row=>row.id===m.id)?.phase==="finished"
+      const isFinished=()=>matches.every(m=>rows(m.client,"myMatches").find(row=>row.id===m.id)?.phase==="finished"
         &&rows(m.client,"myCompletedStandings").length===m.slots);
       // Real deadlines, not shortened match settings or a fake clock.
       const deadline=begun+MATCH_RULES.durationMs+60000;
@@ -187,8 +198,10 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
         }
       }
       expect(isFinished(),"all five real matches must finish and publish standings").toBe(true);
+      scopedIsolation(outsider);
+      expect(rows(outsider,"publicLobbies")).toEqual([]);
       const finished=matches.map(m=>{
-        const row=rows(m.client,"match").find(row=>row.id===m.id)!;
+        const row=rows(m.client,"myMatches").find(row=>row.id===m.id)!;
         const standings=rows(m.client,"myCompletedStandings");
         expect(standings.map(s=>s.slot).sort((a,b)=>a-b)).toEqual(Array.from({length:m.slots},(_,i)=>i));
         expect(standings.filter(s=>s.controller==="human")).toHaveLength(1);

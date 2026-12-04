@@ -4,6 +4,7 @@ import {
 } from "../module_bindings";
 import type {
   Match,
+  DiscoverableLobby,
   MatchMember,
   FactionState,
   Ship,
@@ -41,7 +42,8 @@ export interface SpacetimeClientState {
   subscriptionStatus: SubscriptionStatus;
   identity: string | null;
   error: string | null;
-  matches: Match[];
+  matches: DiscoverableLobby[];
+  myMatches: Match[];
   activeMatchId: bigint | null;
   activeMatch: Match | null;
   myMembership: MatchMember | null;
@@ -181,7 +183,8 @@ export class SpacetimeClient {
 
   private computeState(): SpacetimeClientState {
     const conn = this.conn;
-    let matches: Match[] = [];
+    let matches: DiscoverableLobby[] = [];
+    let myMatches: Match[] = [];
     let myShips: Ship[] = [];
     let myStructures: Structure[] = [];
     let myMemberships: MatchMember[] = [];
@@ -202,7 +205,8 @@ export class SpacetimeClient {
 
     if (conn && this.status === "connected") {
       try {
-        matches = Array.from(conn.db.match.iter());
+        matches = Array.from(conn.db.publicLobbies.iter());
+        myMatches = Array.from(conn.db.myMatches.iter());
         myShips = Array.from(conn.db.myShips.iter());
         myStructures = Array.from(conn.db.myStructures.iter());
         myMemberships = Array.from(conn.db.myMemberships.iter());
@@ -237,7 +241,7 @@ export class SpacetimeClient {
 
     const activeMatch =
       activeMatchId !== null
-        ? matches.find((m) => m.id === activeMatchId) || null
+        ? myMatches.find((m) => m.id === activeMatchId) || null
         : null;
 
     const myMembership =
@@ -274,6 +278,7 @@ export class SpacetimeClient {
       identity: this.identity,
       error: this.error,
       matches,
+      myMatches,
       activeMatchId,
       activeMatch,
       myMembership,
@@ -442,9 +447,12 @@ export class SpacetimeClient {
     const notifyChange = () => this.notify();
 
     // Table update listeners
-    conn.db.match.onInsert(notifyChange);
-    conn.db.match.onUpdate(notifyChange);
-    conn.db.match.onDelete(notifyChange);
+    conn.db.publicLobbies.onInsert(notifyChange);
+    conn.db.publicLobbies.onUpdate(notifyChange);
+    conn.db.publicLobbies.onDelete(notifyChange);
+    conn.db.myMatches.onInsert(notifyChange);
+    conn.db.myMatches.onUpdate(notifyChange);
+    conn.db.myMatches.onDelete(notifyChange);
 
     conn.db.myMemberships.onInsert((_ctx, row) => {
       if (this.pendingCreateMatch) {
@@ -512,7 +520,8 @@ export class SpacetimeClient {
         this.notify();
       })
       .subscribe([
-        "SELECT * FROM match",
+        "SELECT * FROM public_lobbies",
+        "SELECT * FROM my_matches",
         "SELECT * FROM my_memberships",
         "SELECT * FROM my_ships",
         "SELECT * FROM my_structures",
