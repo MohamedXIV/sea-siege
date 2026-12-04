@@ -1,11 +1,20 @@
 import { expect,it } from "vitest";
 import { readFileSync,writeFileSync } from "node:fs";
 import { DbConnection } from "../src/module_bindings";
+import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
 const host="http://127.0.0.1:33017";
 const database="sea-siege-runtime-ci";
 const reportDir=process.env.SEA_SIEGE_RUNTIME_REPORT_DIR;
+const profile=process.env.SEA_SIEGE_RUNTIME_PROFILE??"smoke";
+const mixed=["hard","normal","easy","hard","normal","easy","hard"];
+const rosters=profile==="smoke"?[["easy"],["normal"],mixed]:
+  ["1","5","10","20"].includes(profile)?Array.from({length:Number(profile)},()=>mixed):
+  (()=>{throw Error("Unsupported runtime profile "+profile)})();
+const clientCount=rosters.length+1;
+const warmupMs=profile==="smoke"?0:30000;
+const measureMs=60000;
 const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 async function until(predicate:()=>boolean,label:string,ms=15000){
   const start=performance.now();
@@ -28,7 +37,7 @@ type Wire={messages:number;payloadBytes:number};
 type Client={conn:DbConnection;identity:string;counts:Record<string,Counts>;
   wire:Wire;errors:string[];connectMs:number;subscriptionMs:number};
 
-it.skipIf(!reportDir)("standalone scheduler + 3 concurrent real matches, 4 isolated identities",async()=>{
+it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent matches",async()=>{
   // Verify subscription coverage remains exactly the production client's.
   const source=readFileSync("src/network/spacetime-client.ts","utf8");
   expect(queries).toEqual([...source.matchAll(/"(SELECT \* FROM [a-z_]+)"/g)].map(m=>m[1]));
@@ -60,6 +69,7 @@ it.skipIf(!reportDir)("standalone scheduler + 3 concurrent real matches, 4 isola
     const body=await response.text();
     if(!body.includes("# HELP")&&!body.includes("# TYPE"))throw Error("Expected Prometheus metrics");
     writeFileSync(reportDir+"/"+name+".prom",body);
+    return body;
   };
   async function connect(){
     const wire={messages:0,payloadBytes:0},counts:Record<string,Counts>={},errors:string[]=[];
@@ -119,10 +129,10 @@ it.skipIf(!reportDir)("standalone scheduler + 3 concurrent real matches, 4 isola
   const matches:{client:Client;id:bigint;difficulty:string;slots:number}[]=[];
   const observations:unknown[]=[];
   try{
-    for(let n=0;n<4;n++)await connect();
-    expect(new Set(clients.map(c=>c.identity)).size).toBe(4);
-    const outsider=clients[3]!;
-    for(const [index,roster] of [["easy"],["normal"],["hard","normal","easy","hard","normal","easy","hard"]].entries()){
+    for(let n=0;n<clientCount;n++)await connect();
+    expect(new Set(clients.map(c=>c.identity)).size).toBe(clientCount);
+    const outsider=clients.at(-1)!;
+    for(const [index,roster] of rosters.entries()){
       const client=clients[index]!,slots=roster.length+1;
       await client.conn.reducers.createMatch({maxSlots:slots});
       await until(()=>rows(client,"myMemberships").length===1,"membership");
@@ -130,23 +140,28 @@ it.skipIf(!reportDir)("standalone scheduler + 3 concurrent real matches, 4 isola
       for(const difficulty of roster)await client.conn.reducers.addBot({matchId:id,difficulty});
       matches.push({client,id,difficulty:roster.length===1?roster[0]!:"mixed-eight",slots});
     }
-    expect(new Set(matches.map(m=>m.id)).size).toBe(3);
+    expect(new Set(matches.map(m=>m.id)).size).toBe(rosters.length);
     // No fake bot identities, no admin mutation, no direct scheduler call.
-    await metrics("before");
-    const starts=clients.map(snapshotCounters);
-    const begin=performance.now();
+    await metrics("pre-start");
+    const startRequested=performance.now();
     await Promise.all(matches.map(m=>m.client.conn.reducers.startMatch({matchId:m.id})));
     for(const m of matches){
-      await until(()=>rows(m.client,"myGeminiShips").length===m.slots,"initial battlefield "+m.difficulty);
+      await until(()=>rows(m.client,"myGeminiShips").length>=m.slots,"initial battlefield "+m.difficulty,30000);
       expect(rows(m.client,"myMemberships")).toHaveLength(1);
       expect(rows(m.client,"myFactionStates")).toHaveLength(1);
       scopedIsolation(m.client,m.id);
     }
     scopedIsolation(outsider);
+    // All matches have started. Separate lobby/start burst from the measured window.
+    if(warmupMs)await sleep(warmupMs);
+    const before=await metrics("before");
+    const starts=clients.map(snapshotCounters);
+    const initial=matches.map(m=>sample(m.client,m.id));
+    const begin=performance.now();
+    const startCompletionMs=Math.round(begin-startRequested-warmupMs);
     // Actual wall clock drives the scheduler. Do NOT fake/advance timestamps.
-    // Slow bots must continue after several one-shot replacements.
     for(let n=1;n<=6;n++){
-      await sleep(Math.max(0,begin+n*10000-performance.now()));
+      await sleep(Math.max(0,begin+n*measureMs/6-performance.now()));
       observations.push({elapsedMs:Math.round(performance.now()-begin),matches:matches.map(m=>({
         id:String(m.id),difficulty:m.difficulty,...sample(m.client,m.id)
       }))});
@@ -154,25 +169,40 @@ it.skipIf(!reportDir)("standalone scheduler + 3 concurrent real matches, 4 isola
       scopedIsolation(outsider);
       for(const client of clients)expect(client.errors).toEqual([]);
     }
-    for(const m of matches){
-      const last=sample(m.client,m.id);
-      expect(last.phase).toBe("active");
-      expect(last.completeBotStructures).toBeGreaterThan((m.slots-1)*7);
-      expect(BigInt(last.gathered[0]??"0")).toBeGreaterThanOrEqual(180n);
-      expect(m.client.counts.myGeminiShips!.update).toBeGreaterThan(0);
-      expect(m.client.wire.payloadBytes).toBeGreaterThan(0);
-    }
-    await metrics("after");
+    const after=await metrics("after");
     const elapsedMs=Math.round(performance.now()-begin);
-    const report={durationMs:elapsedMs,concurrentMatches:3,clients:4,botSeats:9,
-      compression:"gzip",observations,connections:clients.map((c,index)=>({
-        role:index===3?"outsider":matches[index]!.difficulty,
+    const histograms=summarizeRuntimeHistograms(before,after);
+    const progression=matches.map((m,index)=>{
+      const last=sample(m.client,m.id);
+      const gatheredDelta=Number(BigInt(last.gathered[0]??"0")-BigInt(initial[index]!.gathered[0]??"0"));
+      const connection=delta(m.client,starts[index]);
+      return {id:String(m.id),phase:last.phase,ships:last.ships,structures:last.structures,
+        completeBotStructures:last.completeBotStructures,gatheredDelta,
+        shipUpdates:connection.counts.myGeminiShips!.update,receivedBytes:connection.wire.payloadBytes};
+    });
+    const report={profile,warmupMs,durationMs:elapsedMs,startCompletionMs,concurrentMatches:matches.length,
+      clients:clients.length,botSeats:rosters.reduce((n,r)=>n+r.length,0),
+      compression:"gzip",observations,progression,histograms,connections:clients.map((c,index)=>({
+        role:index===matches.length?"outsider":matches[index]!.difficulty,
         connectMs:c.connectMs,subscriptionMs:c.subscriptionMs,...delta(c,starts[index])
       }))};
     writeFileSync(reportDir+"/report.json",JSON.stringify(report,null,2)+"\n");
-    console.log("RUNTIME_PROFILE "+JSON.stringify(report));
+    // Compact evidence in job logs; detailed per-match samples in artifact.
+    console.log("RUNTIME_LOAD "+JSON.stringify({profile,warmupMs,durationMs:elapsedMs,startCompletionMs,
+      concurrentMatches:report.concurrentMatches,clients:report.clients,botSeats:report.botSeats,
+      progression,histograms,connections:report.connections.map(c=>({role:c.role,wire:c.wire,
+        connectMs:c.connectMs,subscriptionMs:c.subscriptionMs}))}));
+    // Fail visibly after writing report, rather than hiding overloaded results.
+    expect(histograms.some(h=>h.family==="spacetime_scheduled_function_delay_seconds"&&h.count>0)).toBe(true);
+    for(const row of progression){
+      expect(row.phase,row.id).toBe("active");
+      expect(row.completeBotStructures,row.id).toBeGreaterThan((rosters[matches.findIndex(m=>String(m.id)===row.id)]!.length)*7);
+      expect(row.gatheredDelta,row.id).toBeGreaterThanOrEqual(180);
+      expect(row.shipUpdates,row.id).toBeGreaterThan(0);
+      expect(row.receivedBytes,row.id).toBeGreaterThan(0);
+    }
   }finally{
     closing=true;for(const conn of conns)conn.disconnect();
     globalThis.WebSocket=NativeWS;
   }
-},120000);
+},240000);

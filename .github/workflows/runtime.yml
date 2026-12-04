@@ -2,7 +2,7 @@ name: Standalone runtime validation
 on:
   push:
     branches: [feat/strategic-bot-endurance]
-    paths: ['spacetimedb/**', 'tests/runtime-profile.test.ts', '.github/workflows/runtime.yml', 'src/network/spacetime-client.ts']
+    paths: ['spacetimedb/**', 'tests/runtime-profile.test.ts', 'scripts/runtime-histograms.mjs', 'tests/runtime-histograms.test.mjs', '.github/workflows/runtime.yml', 'src/network/spacetime-client.ts']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +12,13 @@ concurrency:
 jobs:
   standalone:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    name: Standalone (${{ matrix.profile }})
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        profile: [smoke, '1', '5', '10', '20']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,6 +33,7 @@ jobs:
             spacetimedb/package-lock.json
       - run: npm ci
       - run: npm ci --prefix spacetimedb
+      - run: node --test tests/runtime-histograms.test.mjs
       - name: Locked local Standalone + bindings
         shell: bash
         env:
@@ -54,6 +61,7 @@ jobs:
         shell: bash
         env:
           SEA_SIEGE_RUNTIME_REPORT_DIR: ${{ runner.temp }}/sea-siege-runtime-report
+          SEA_SIEGE_RUNTIME_PROFILE: ${{ matrix.profile }}
         run: |
           set -euo pipefail
           export HOME="$RUNNER_TEMP/runtime-home"
@@ -90,7 +98,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: standalone-runtime-profile
+          name: standalone-runtime-profile-${{ matrix.profile }}
           path: ${{ runner.temp }}/sea-siege-runtime-report
           retention-days: 14
           if-no-files-found: error
