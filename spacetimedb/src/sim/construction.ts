@@ -98,18 +98,28 @@ export function connectedSurfaceCells(
 }
 
 /** Mounted buildings need every cell supported, even when spanning chunk boundaries. */
+export function prepareStructureOnline(structures:readonly StructureShape[],mapCells:number) {
+  const idx=occupancyIndex(mapCells,structures).surface;
+  const byOwner=new Map<number,Set<number>>();
+  return (st:StructureShape):boolean=>{
+    let connected=byOwner.get(st.ownerSlot);
+    if(!connected){
+      connected=connectedSurfaceCells(mapCells,structures,st.ownerSlot);
+      byOwner.set(st.ownerSlot,connected);
+    }
+    for(let dy=0;dy<st.height;dy++)for(let dx=0;dx<st.width;dx++){
+      const cell=key(st.gridX+dx,st.gridY+dy,mapCells);
+      if(!connected.has(cell))return false;
+      if(structureDefinition(st.kind)?.channel==='superstructure'&&
+        (idx.get(cell)?.kind!=='platform'||!idx.get(cell)?.complete))return false;
+    }
+    return true;
+  };
+}
 export function structureOnline(
   st: StructureShape, structures: readonly StructureShape[], mapCells: number,
 ): boolean {
-  const connected = connectedSurfaceCells(mapCells, structures, st.ownerSlot);
-  const idx = occupancyIndex(mapCells, structures).surface;
-  for (let dy = 0; dy < st.height; dy++) for (let dx = 0; dx < st.width; dx++) {
-    const cell = key(st.gridX + dx, st.gridY + dy, mapCells);
-    if (!connected.has(cell)) return false;
-    if (structureDefinition(st.kind)?.channel === 'superstructure' &&
-        (idx.get(cell)?.kind !== 'platform' || !idx.get(cell)?.complete)) return false;
-  }
-  return true;
+  return prepareStructureOnline(structures,mapCells)(st);
 }
 
 function hullIntersectsFootprint(

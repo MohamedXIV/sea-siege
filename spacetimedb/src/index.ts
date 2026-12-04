@@ -23,7 +23,7 @@ import { createThreatRouting, type CellPenalty } from "./sim/bot-threat-navigati
 import { advanceShipOnRoute, boundedDeltaSeconds, SHIP_MOTION_RULES } from "./sim/ship-motion.ts";
 import { shipSpeedMultiplier, NO_SHIP_REFITS } from "./sim/ship-refits.ts";
 import {
-  CONSTRUCTION_RULES, initialStructures, structureDefinition, structureOnline,
+  CONSTRUCTION_RULES, initialStructures, structureDefinition, structureOnline, prepareStructureOnline,
   type StructureKind, type StructureShape,
 } from "./sim/construction.ts";
 import {
@@ -744,10 +744,9 @@ export const demolishStructure = spacetimedb.reducer(
     }
     remaining = Array.from(ctx.db.structure.matchId.filter(target.matchId));
     const currentShapes = remaining.map(row => ({ ...row, kind: row.kind as StructureKind }));
+    const online=prepareStructureOnline(currentShapes,world.mapCells);
     for (const row of remaining) {
-      const connected = structureOnline(
-        { ...row, kind: row.kind as StructureKind }, currentShapes, world.mapCells,
-      );
+      const connected = online({ ...row, kind: row.kind as StructureKind });
       if (row.connected !== connected) ctx.db.structure.id.update({ ...row, connected });
     }
     // Cancel all paid but not yet launched ships when their shipyard is
@@ -786,8 +785,9 @@ export const completeConstruction = spacetimedb.reducer(
     if (!world) throw new Error("Missing authoritative world");
     const rows = Array.from(ctx.db.structure.matchId.filter(target.matchId));
     const shapes = rows.map(row => ({ ...row, kind: row.kind as StructureKind }));
+    const online=prepareStructureOnline(shapes,world.mapCells);
     for (const row of rows) {
-      const connected = structureOnline({ ...row, kind: row.kind as StructureKind }, shapes, world.mapCells);
+      const connected = online({ ...row, kind: row.kind as StructureKind });
       if (row.connected !== connected) ctx.db.structure.id.update({ ...row, connected });
     }
     // A completed Cannon must defend even without a nearby human-issued
