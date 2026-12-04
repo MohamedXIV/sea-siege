@@ -17,6 +17,7 @@ import {
   ATTACK_RULES, dispatchAttackOrder, planAttackStep, type AttackableTarget,
 } from "./sim/attack-order.ts";
 import { dispatchMovement } from "./sim/world-command-dispatch.ts";
+import { createThreatRouting, type CellPenalty } from "./sim/bot-threat-navigation.ts";
 import { mayControlFaction } from "./sim/faction-ownership.ts";
 import { chooseDefenseTarget } from "./sim/defense-targeting.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
@@ -452,6 +453,7 @@ export const advanceCombat = spacetimedb.reducer(
           .map(row => ({ x: row.gridX, y: row.gridY, width: row.width, height: row.height })),
       };
     }
+    let threatForSlot:((slot:number)=>CellPenalty|undefined)|undefined;
     const ensureMotionTick = (): void => {
       if (Array.from(ctx.db.motionSchedule.matchId.filter(timer.matchId)).length) return;
       ctx.db.motionSchedule.insert({
@@ -614,10 +616,16 @@ export const advanceCombat = spacetimedb.reducer(
         // owns the actual approach; the combat tick keeps re-evaluating range.
         if (!ctx.db.shipRoute.shipId.find(vessel.id) && nowUs >= order.nextChaseAtUs) {
           let issued = false;
+          if(capability.controller==="bot"&&!threatForSlot){
+            const hardSlots=new Set(Array.from(ctx.db.botController.matchId.filter(timer.matchId))
+              .filter(row=>row.difficulty==="hard").map(row=>row.slot));
+            threatForSlot=createThreatRouting(attackTerrain!,attackMapCells,activeCannons,hardSlots);
+          }
+          const cellPenalty=capability.controller==="bot"?threatForSlot?.(faction.slot):undefined;
           for (const destination of plan.destinations) {
             const moved = dispatchMovement({
               faction: capability, ship: vessel, destination,
-              environment: attackEnvironment!, destinationVisible: true,
+              environment: attackEnvironment!, destinationVisible: true, cellPenalty,
             }, movementPorts(vessel.id));
             // A successful zero-length move does not represent a chase.
             if (moved.ok && ctx.db.shipRoute.shipId.find(vessel.id)) { issued = true; break; }

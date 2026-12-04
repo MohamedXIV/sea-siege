@@ -11,6 +11,7 @@ import { constructionGoal, createPlacementStrategy } from "./sim/bot-strategy.ts
 import { planMountedFootprint } from "./sim/bot-construction-plan.ts";
 import { planTerritorialPressure, TERRITORY_RULES } from "./sim/bot-territory.ts";
 import { planCombinedArms } from "./sim/bot-fleet.ts";
+import { createCannonThreatField, type CellPenalty } from "./sim/bot-threat-navigation.ts";
 import { ECONOMY_RULES, type ShipKind } from "./sim/economy.ts";
 import { COMBAT_RULES, terrainLineOfSight, weaponDefinition } from "./sim/combat.ts";
 import { angularDifference, desiredBearing } from "./sim/turret-aim.ts";
@@ -380,6 +381,8 @@ export const advanceBots = spacetimedb.reducer(
             routeTarget:ctx.db.shipRoute.shipId.find(row.id)?{x:row.targetX,y:row.targetY}:undefined};
         }),visibleEnemies,excluded,previewEnvironment,nowUs-match.startedAtUs):undefined;
       const result = decideBot({...observation,fleet}, difficulty);
+      let threatField:CellPenalty|undefined;
+      let threatPrepared=false;
       if (result.intents.length > difficultyRule.maxOrders)
         throw new Error("Bot exceeded configured strategic action budget");
 
@@ -556,7 +559,12 @@ export const advanceBots = spacetimedb.reducer(
               (!serviceMove&&!retreatMove&&(ctx.db.harvestOrder.shipId.find(vessel.id) ||
                 ctx.db.materialHarvestOrder.shipId.find(vessel.id))) ||
               (!retreatMove&&ctx.db.attackOrder.shipId.find(vessel.id))) continue;
+          if(difficulty==='hard'&&!threatPrepared){
+            threatField=createCannonThreatField(bot.slot,terrain,world.mapCells,allStructures);
+            threatPrepared=true;
+          }
           const result = dispatchMovement({
+            cellPenalty:threatField,
             faction: { matchId: match.id, slot: bot.slot, controller: "bot",
               eliminated: faction.eliminated },
             ship: vessel, destination: intent.destination,

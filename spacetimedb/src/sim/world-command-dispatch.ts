@@ -28,6 +28,8 @@ export function dispatchMovement(
   params: Readonly<{
     faction: FactionCapability; ship: MovingShip | null; destination: Point;
     environment: CollisionEnvironment; destinationVisible: boolean;
+    /** Internal bot strategy only; never part of the public reducer args. */
+    cellPenalty?: (x:number,y:number)=>number;
   }>,
   ports: MovePorts,
 ): CommandResult {
@@ -42,6 +44,7 @@ export function dispatchMovement(
   const path = findTerrainPath(environment.terrain, environment.mapCells,
     { x: ship.x, y: ship.y }, destination, {
       blocked: (x,y) => isNavigationCellBlocked(x,y,ship.radiusCells,environment,ship.id),
+      cellPenalty: faction.controller==='bot'?params.cellPenalty:undefined,
     });
   if (!path) return deny("Destination unreachable");
   const cellPath = path.waypoints.slice(1).map(point =>

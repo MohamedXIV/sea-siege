@@ -19,6 +19,7 @@ import { dispatchMovement, dispatchConstruction } from "./sim/world-command-disp
 import { planBoxConstruction } from "./sim/box-construction.ts";
 import { nextWorkshopUpgrade } from "./sim/workshop.ts";
 import { decodeTerrainChunks, findTerrainPath } from "./sim/navigation.ts";
+import { createThreatRouting, type CellPenalty } from "./sim/bot-threat-navigation.ts";
 import { advanceShipOnRoute, boundedDeltaSeconds, SHIP_MOTION_RULES } from "./sim/ship-motion.ts";
 import { shipSpeedMultiplier, NO_SHIP_REFITS } from "./sim/ship-refits.ts";
 import {
@@ -413,10 +414,12 @@ export const advanceMatchSimulation = spacetimedb.reducer(
     const matchShips = Array.from(ctx.db.ship.matchId.filter(timer.matchId));
     matchShips.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     const bodies = matchShips.map(v => ({ id: v.id, x: v.x, y: v.y, radius: v.radiusCells }));
-    const footprints = Array.from(ctx.db.structure.matchId.filter(timer.matchId))
+    const matchStructures=Array.from(ctx.db.structure.matchId.filter(timer.matchId));
+    const footprints = matchStructures
       .filter(row => row.channel === "surface")
       .map(row => ({ x: row.gridX, y: row.gridY, width: row.width, height: row.height }));
     const env = { mapCells: world.mapCells, terrain, vessels: bodies, footprints };
+    let threatForSlot:((slot:number)=>CellPenalty|undefined)|undefined;
     let routesRemaining = 0;
     for (const vessel of matchShips) {
       const route = ctx.db.shipRoute.shipId.find(vessel.id);
@@ -448,11 +451,17 @@ export const advanceMatchSimulation = spacetimedb.reducer(
         if (nowUs >= route.repathAfterUs) {
           // Congested routes retry no more than once/second per ship. If a
           // future structure blocks the old path, seek a new legal route.
+          if(!threatForSlot){
+            const hardSlots=new Set(Array.from(ctx.db.botController.matchId.filter(timer.matchId))
+              .filter(row=>row.difficulty==='hard').map(row=>row.slot));
+            threatForSlot=createThreatRouting(terrain,world.mapCells,matchStructures,hardSlots);
+          }
           const reroute = findTerrainPath(
             terrain, world.mapCells,
             { x: vessel.x, y: vessel.y },
             { x: vessel.targetX, y: vessel.targetY },
             {
+              cellPenalty:threatForSlot(vessel.ownerSlot),
               blocked: (x, y) => isNavigationCellBlocked(
                 x, y, vessel.radiusCells, env, vessel.id,
               ),
