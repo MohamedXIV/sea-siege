@@ -49,5 +49,7 @@ test('hard emits two ordinary attack orders within budget, rally holds siege, no
  const waiting=decideBot({...obs,ships:[siege,distant],fleet:rally},'hard');
  assert.equal(waiting.intents[0].purpose,'rally');
  assert.equal(waiting.intents.some(i=>i.shipId===1n),false);
- assert.equal(decideBot({...obs,fleet},'normal').intents.some(i=>i.type==='attack'),false);
+ // Normal retains its own independent local pursuit, but the supplied
+ // combined-arms plan must have no effect on its decision.
+ assert.deepEqual(decideBot({...obs,fleet},'normal'),decideBot(obs,'normal'));
 });
