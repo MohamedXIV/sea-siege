@@ -3,7 +3,8 @@ import spacetimedb, { botSchedule } from "./schema.ts";
 import { BOT_RULES, decideBot, type BotDifficulty, type BotObservation,
   type LegalRefitCandidate } from "./sim/bot-policy.ts";
 import { detectOpenBattlefieldEnemies } from "./sim/bot-perception.ts";
-import { matchStillActive } from "./sim/match-outcome.ts";
+import { matchStillActive, deadlineMicroseconds } from "./sim/match-outcome.ts";
+import { nextBotWakeUs } from "./sim/bot-wake.ts";
 import { decodeTerrainChunks } from "./sim/navigation.ts";
 import { isNavigationCellBlocked } from "./sim/collision.ts";
 import { prepareStructurePlacement, CONSTRUCTION_RULES, type StructureKind } from "./sim/construction.ts";
@@ -64,9 +65,28 @@ export const advanceBots = spacetimedb.reducer(
       return;
     }
 
-    // Easy/normal-only matches have idle 1Hz invocations. Avoid terrain
-    // decoding and observation work entirely when no decision is due.
-    if (!bots.some(bot=>bot.nextDecisionUs<=nowUs)) return;
+    // A one-shot is visible while its reducer runs. Never mutate its ID
+    // into a future job: the runtime removes the consumed ID after execution.
+    // Keep existing hard-match intervals, including mixed rosters, until
+    // no living Hard remains. A replaced interval is explicitly removed.
+    if(timer.scheduledAt.tag==="Time"&&
+      nowUs<timer.scheduledAt.value.microsSinceUnixEpoch)return;
+    const reschedule=()=>{
+      const living=new Set(Array.from(ctx.db.factionState.matchId.filter(match.id))
+        .filter(row=>row.controller==="bot"&&!row.eliminated).map(row=>row.slot));
+      const remaining=Array.from(ctx.db.botController.matchId.filter(match.id))
+        .filter(bot=>living.has(bot.slot));
+      if(timer.scheduledAt.tag==="Interval"&&remaining.some(bot=>bot.difficulty==="hard"))
+        return;
+      const wake=nextBotWakeUs(match.startedAtUs,nowUs,deadlineMicroseconds(match.startedAtUs),
+        remaining.map(bot=>bot.nextDecisionUs));
+      // Explicit delete also makes the isolated manual harness unambiguous.
+      // The fresh auto-increment ID cannot be removed by old one-shot cleanup.
+      ctx.db.botSchedule.scheduledId.delete(timer.scheduledId);
+      if(wake!==null)ctx.db.botSchedule.insert({scheduledId:0n,matchId:match.id,
+        scheduledAt:ScheduleAt.time(wake)});
+    };
+    if(!bots.some(bot=>bot.nextDecisionUs<=nowUs)){reschedule();return;}
     const world = ctx.db.worldConfig.matchId.find(match.id);
     if (!world) throw new Error("Missing authoritative world for bots");
     const terrain = decodeTerrainChunks(
@@ -817,5 +837,6 @@ export const advanceBots = spacetimedb.reducer(
         ...bot, nextDecisionUs: result.nextDecisionUs,
       });
     }
+    reschedule();
   },
 );

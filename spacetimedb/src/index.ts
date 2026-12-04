@@ -232,10 +232,15 @@ export const startMatch = spacetimedb.reducer(
       scheduledAt: ScheduleAt.interval(ECONOMY_RULES.tickMicroseconds),
       lastTickAt: ctx.timestamp, leftoverUs: 0n,
     });
-    if (Array.from(ctx.db.botController.matchId.filter(matchId)).length) {
+    const bots=Array.from(ctx.db.botController.matchId.filter(matchId));
+    if(bots.length){
       ctx.db.botSchedule.insert({
-        scheduledId: 0n, matchId,
-        scheduledAt: ScheduleAt.interval(BOT_RULES.strategicTickUs),
+        scheduledId:0n,matchId,
+        // Keep Hard's periodic clock. Other difficulties share a single
+        // one-shot wake, initially on the same first decision as before.
+        scheduledAt:bots.some(bot=>bot.difficulty==="hard")?
+          ScheduleAt.interval(BOT_RULES.strategicTickUs):
+          ScheduleAt.time(startUs+BOT_RULES.strategicTickUs),
       });
     }
   },

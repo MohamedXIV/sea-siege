@@ -2324,3 +2324,36 @@ it("a Hard Bot recalls its combat hull from a remote raid to protect a threatene
   expect(order?.targetId).toBe(intruder.id);
   expect([...test.db.matchMember.matchId.filter(matchId)]).toHaveLength(1);
 });
+
+it("Normal bot one-shot wakes at 1s then 3s, rejecting early or consumed schedule",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth("adaptive-bot-wake",2320n);
+  test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const matchId=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId,difficulty:"normal"}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId}));
+  const start=test.db.match.id.find(matchId)!.startedAtUs;
+  const first=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  expect(first.scheduledAt.tag).toBe("Time");
+  if(first.scheduledAt.tag!=="Time")throw Error("Expected one-shot");
+  expect(first.scheduledAt.value.microsSinceUnixEpoch).toBe(start+1_000_000n);
+  const tick=(arg:typeof first)=>test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.advanceBots(ctx,{arg}));
+  tick(first); // early must not consume or mutate
+  expect(test.db.botSchedule.scheduledId.find(first.scheduledId)).toBeDefined();
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  tick(first);
+  const second=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  expect(second.scheduledId).not.toBe(first.scheduledId);
+  expect(second.scheduledAt.tag).toBe("Time");
+  if(second.scheduledAt.tag!=="Time")throw Error("Expected one-shot");
+  expect(second.scheduledAt.value.microsSinceUnixEpoch).toBe(start+3_000_000n);
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  tick(first);tick(second);
+  expect([...test.db.botSchedule.matchId.filter(matchId)]).toEqual([second]);
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  tick(second);
+  const third=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  expect(third.scheduledAt.tag).toBe("Time");
+  if(third.scheduledAt.tag!=="Time")throw Error("Expected one-shot");
+  expect(third.scheduledAt.value.microsSinceUnixEpoch).toBe(start+5_000_000n);
+});

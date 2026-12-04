@@ -220,7 +220,8 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number, opti
       }
       if (elapsedUs % BOT_RULES.strategicTickUs === 0n) {
         const timer = [...test.db.botSchedule.matchId.filter(matchId)][0];
-        if (timer) {
+        if (timer&&(timer.scheduledAt.tag==="Interval"||
+          timer.scheduledAt.value.microsSinceUnixEpoch<=nowUs)) {
           const before=new Map([...test.db.ship.matchId.filter(matchId)].map(v=>[v.id,{
             hp:v.hp,revision:v.revision,attack:test.db.attackOrder.shipId.find(v.id),
             reinforced:Boolean(test.db.shipRefit.shipId.find(v.id)?.reinforcedHull),
