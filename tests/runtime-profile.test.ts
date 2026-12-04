@@ -5,16 +5,23 @@ import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
 import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
 import { MATCH_RULES } from "../spacetimedb/src/sim/match-outcome.ts";
 import { LOBBY_RULES } from "../spacetimedb/src/sim/lobby-policy.ts";
+import { ADMISSION_RULES } from "../spacetimedb/src/sim/admission-policy.ts";
+import { MATCH_CAPACITY } from "../spacetimedb/src/sim/capacity-policy.ts";
 import { eightSeatDatabase, retentionCanaryDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
 const host="http://127.0.0.1:33017";
-const database=eightSeatDatabase;
 const reportDir=process.env.SEA_SIEGE_RUNTIME_REPORT_DIR;
 const profile=process.env.SEA_SIEGE_RUNTIME_PROFILE??"smoke";
+// Profile 5 now measures the actual launch configuration. Other profiles
+// retain eight-seat engine/stress coverage, including five full matches and
+// both five-match crossovers. Do not compare different roster sizes as A/B.
+const releaseLoad=profile==="5";
+const database=releaseLoad?"sea-siege-runtime-ci":eightSeatDatabase;
 const mixed=["hard","normal","easy","hard","normal","easy","hard"];
 const full=profile==="5-full";
 const rosters=profile==="smoke"?[["easy"],["normal"],mixed]:
+  releaseLoad?Array.from({length:ADMISSION_RULES.maxActiveMatches},()=>["hard","normal","easy"]):
   full?Array.from({length:5},()=>mixed):
   ["1","5","10","20"].includes(profile)?Array.from({length:Number(profile)},()=>mixed):
   (()=>{throw Error("Unsupported runtime profile "+profile)})();
@@ -44,7 +51,7 @@ type Client={conn:DbConnection;identity:string;token:string;counts:Record<string
   wire:Wire;errors:string[];connectMs:number;subscriptionMs:number};
 
 it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent matches",async()=>{
-  await publishIsolatedVariant("eight-seat");
+  if(!releaseLoad)await publishIsolatedVariant("eight-seat");
   // Verify subscription coverage remains exactly the production client's.
   const source=readFileSync("src/network/spacetime-client.ts","utf8");
   expect(queries).toEqual([...source.matchAll(/"(SELECT \* FROM [a-z_]+)"/g)].map(m=>m[1]));
@@ -151,7 +158,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       await until(()=>rows(outsider,"publicLobbies").some(row=>row.id===id),"public open lobby");
       expect(rows(outsider,"myMatches")).toEqual([]);
       for(const difficulty of roster)await client.conn.reducers.addBot({matchId:id,difficulty});
-      matches.push({client,id,difficulty:roster.length===1?roster[0]!:"mixed-eight",slots});
+      matches.push({client,id,difficulty:roster.length===1?roster[0]!:(releaseLoad?"mixed-four":"mixed-eight"),slots});
     }
     expect(new Set(matches.map(m=>m.id)).size).toBe(rosters.length);
     if(profile==="smoke"){
@@ -173,6 +180,23 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     }
     scopedIsolation(outsider);
     await until(()=>rows(outsider,"publicLobbies").length===0,"lobby removal");
+    if(releaseLoad){
+      expect(matches).toHaveLength(ADMISSION_RULES.maxActiveMatches);
+      expect(matches.every(m=>m.slots===MATCH_CAPACITY.publicMaxSlots)).toBe(true);
+      const overflow=await connect(undefined,false);
+      await overflow.conn.reducers.createMatch({maxSlots:MATCH_CAPACITY.publicMaxSlots});
+      await until(()=>rows(overflow,"myMatches").length===1,"overflow lobby created");
+      const overflowId=rows(overflow,"myMatches")[0].id as bigint;
+      await overflow.conn.reducers.addBot({matchId:overflowId,difficulty:"normal"});
+      await expect(overflow.conn.reducers.startMatch({matchId:overflowId})).rejects.toThrow("Active match capacity");
+      expect(rows(overflow,"myMatches")[0].phase).toBe("lobby");
+      await overflow.conn.reducers.cancelLobby({matchId:overflowId});
+      await until(()=>rows(overflow,"myMatches")[0].phase==="cancelled"&&rows(outsider,"publicLobbies").length===0,"overflow cancelled");
+      expect(overflow.errors).toEqual([]);
+      intentionalDisconnects.add(overflow.conn);
+      overflow.conn.disconnect();
+      console.log("REAL_ADMISSION_CAP: sixth start rejected; five matches unaffected");
+    }
     if(full){
       // A separate idle lobby has no gameplay schedules. Create it before the
       // measured full-match window; do not renew it. Its actual 15-minute
@@ -312,7 +336,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
         shipUpdates:connection.counts.myGeminiShips!.update,receivedBytes:connection.wire.payloadBytes};
     });
     const quality=profile==="smoke"?null:assessBusyLoad(histograms,matches.length,elapsedMs);
-    const report={profile,warmupMs,durationMs:elapsedMs,startCompletionMs,concurrentMatches:matches.length,quality,
+    const report={profile,releaseLoad,slotsPerMatch:matches.map(m=>m.slots),warmupMs,durationMs:elapsedMs,startCompletionMs,concurrentMatches:matches.length,quality,
       clients:clients.length,botSeats:rosters.reduce((n,r)=>n+r.length,0),
       compression:"gzip",observations,progression,histograms,connections:clients.map((c,index)=>({
         role:index===matches.length?"outsider":matches[index]!.difficulty,
@@ -320,7 +344,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       }))};
     writeFileSync(reportDir+"/report.json",JSON.stringify(report,null,2)+"\n");
     // Compact evidence in job logs; detailed per-match samples in artifact.
-    console.log("RUNTIME_LOAD "+JSON.stringify({profile,warmupMs,durationMs:elapsedMs,startCompletionMs,
+    console.log("RUNTIME_LOAD "+JSON.stringify({profile,releaseLoad,slotsPerMatch:report.slotsPerMatch,warmupMs,durationMs:elapsedMs,startCompletionMs,
       concurrentMatches:report.concurrentMatches,clients:report.clients,botSeats:report.botSeats,
       progression,histograms,quality,connections:report.connections.map(c=>({role:c.role,wire:c.wire,
         connectMs:c.connectMs,subscriptionMs:c.subscriptionMs}))}));
