@@ -4,6 +4,7 @@ import { DbConnection } from "../src/module_bindings";
 import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
 import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
 import { MATCH_RULES } from "../spacetimedb/src/sim/match-outcome.ts";
+import { LOBBY_RULES } from "../spacetimedb/src/sim/lobby-policy.ts";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
 const host="http://127.0.0.1:33017";
@@ -67,6 +68,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
   const clients:Client[]=[];
   const conns:DbConnection[]=[];
   let closing=false;
+  const intentionalDisconnects=new Set<DbConnection>();
   const metrics=async(name:string)=>{
     const response=await fetch(host+"/v1/metrics",{signal:AbortSignal.timeout(5000)});
     if(!response.ok)throw Error("Metrics HTTP "+response.status);
@@ -75,7 +77,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     writeFileSync(reportDir+"/"+name+".prom",body);
     return body;
   };
-  async function connect(reconnectToken?:string){
+  async function connect(reconnectToken?:string,includeInReport=true){
     const wire={messages:0,payloadBytes:0},counts:Record<string,Counts>={},errors:string[]=[];
     activeWire=wire;
     let identity="",token="",connected=false,applied=false;
@@ -84,7 +86,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       .withToken(reconnectToken).withCompression("gzip")
       .onConnect((_,id,authToken)=>{identity=id.toHexString();token=authToken;connected=true;})
       .onConnectError((_,err)=>errors.push(String(err)))
-      .onDisconnect((_,err)=>{if(!closing)errors.push("unexpected disconnect "+String(err));})
+      .onDisconnect((_,err)=>{if(!closing&&!intentionalDisconnects.has(conn))errors.push("unexpected disconnect "+String(err));})
       .build();
     conns.push(conn);
     await until(()=>connected||errors.length>0,"connect");
@@ -104,7 +106,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     await until(()=>applied||errors.length>0,"subscriptions");
     expect(errors).toEqual([]);
     const client={conn,identity,token,counts,wire,errors,connectMs,subscriptionMs:performance.now()-subStart};
-    clients.push(client);activeWire=undefined;return client;
+    if(includeInReport)clients.push(client);activeWire=undefined;return client;
   }
   const rows=(client:Client,name:string):any[]=>Array.from((client.conn.db as any)[name].iter());
   const scopedIsolation=(client:Client,id?:bigint)=>{
@@ -170,6 +172,23 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     scopedIsolation(outsider);
     await until(()=>rows(outsider,"publicLobbies").length===0,"lobby removal");
     if(full){
+      // A separate idle lobby has no gameplay schedules. Create it before the
+      // measured full-match window; do not renew it. Its actual 15-minute
+      // timer is later than the normal 12-minute match deadline.
+      const idleOwner=await connect(undefined,false);
+      const idleRequestedAt=performance.now();
+      await idleOwner.conn.reducers.createMatch({maxSlots:2});
+      await until(()=>rows(idleOwner,"myMatches").length===1,"idle lobby creation");
+      const idleId=rows(idleOwner,"myMatches")[0].id as bigint;
+      const idleListed=()=>rows(outsider,"publicLobbies").some(row=>row.id===idleId);
+      await until(idleListed,"idle lobby advertised");
+      intentionalDisconnects.add(idleOwner.conn);
+      idleOwner.conn.disconnect();
+      await sleep(1000);
+      expect(idleListed(),"disconnect alone does not abandon a lobby").toBe(true);
+      const idleReload=await connect(idleOwner.token,false);
+      expect(idleReload.identity).toBe(idleOwner.identity);
+      expect(rows(idleReload,"myMatches").find(row=>row.id===idleId)?.phase).toBe("lobby");
       const begun=performance.now();
       let previous=await metrics("full-start");
       let previousAt=performance.now();
@@ -199,7 +218,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       }
       expect(isFinished(),"all five real matches must finish and publish standings").toBe(true);
       scopedIsolation(outsider);
-      expect(rows(outsider,"publicLobbies")).toEqual([]);
+      expect(rows(outsider,"publicLobbies").map(row=>row.id)).toEqual([idleId]);
       const finished=matches.map(m=>{
         const row=rows(m.client,"myMatches").find(row=>row.id===m.id)!;
         const standings=rows(m.client,"myCompletedStandings");
@@ -232,7 +251,7 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       expect(quiet,"no scheduled work after all matches finish").toEqual([]);
       // Same identity on a new socket must recover private historical metadata and standings.
       const original=matches[0]!;
-      const reloaded=await connect(original.client.token);
+      const reloaded=await connect(original.client.token,false);
       expect(reloaded.identity).toBe(original.client.identity);
       expect(rows(reloaded,"myMatches").map(row=>[row.id,row.phase])).toEqual([[original.id,"finished"]]);
       expect(rows(reloaded,"myCompletedStandings")).toHaveLength(original.slots);
@@ -240,6 +259,25 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       await until(()=>rows(reloaded,"myMatches").length===2,"fresh rematch and durable old results");
       expect(rows(reloaded,"myCompletedStandings")).toHaveLength(original.slots);
       expect(rows(outsider,"myMatches")).toEqual([]);
+      // Finish the separate expiry probe after the gameplay quiet measurement.
+      // Real wall clock only; no fake time or manual expiry call.
+      const boundary=idleRequestedAt+LOBBY_RULES.idleTimeoutMs;
+      await sleep(Math.max(0,boundary-performance.now()-2000));
+      expect(idleListed(),"not expired before idle deadline").toBe(true);
+      await until(()=>!idleListed()&&rows(idleReload,"myMatches").some(row=>row.id===idleId&&row.phase==="expired"),
+        "scheduled idle expiry",30000);
+      const terminal=rows(idleReload,"myMatches").find(row=>row.id===idleId)!;
+      const elapsedMs=Number(terminal.endedAtUs-terminal.createdAt.microsSinceUnixEpoch)/1000;
+      expect(elapsedMs).toBeGreaterThanOrEqual(LOBBY_RULES.idleTimeoutMs);
+      expect(elapsedMs).toBeLessThan(LOBBY_RULES.idleTimeoutMs+30000);
+      for(const name of ["myShips","myStructures","myMaterialBalances","myCompletedStandings"])
+        expect(rows(idleReload,name),name).toEqual([]);
+      expect(rows(outsider,"myMatches")).toEqual([]);
+      await expect(outsider.conn.reducers.joinMatch({matchId:idleId})).rejects.toThrow();
+      expect(idleOwner.errors).toEqual([]);expect(idleReload.errors).toEqual([]);
+      const expiryReport={ttlMs:LOBBY_RULES.idleTimeoutMs,elapsedMs,phase:terminal.phase,reconnected:true,outsiderDenied:true};
+      writeFileSync(reportDir+"/lobby-expiry.json",JSON.stringify(expiryReport,null,2)+"\n");
+      console.log("REAL_LOBBY_EXPIRY "+JSON.stringify(expiryReport));
       return;
     }
     // All matches have started. Separate lobby/start burst from the measured window.
@@ -346,4 +384,4 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     closing=true;for(const conn of conns)conn.disconnect();
     globalThis.WebSocket=NativeWS;
   }
-},full?900000:240000);
+},full?LOBBY_RULES.idleTimeoutMs+90000:240000);

@@ -2517,13 +2517,13 @@ it("host cancellation and starting a lobby disarm only their own timers", () => 
   test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: cancelled }));
   test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: cancelled }));
   expect(test.db.match.id.find(cancelled)?.phase).toBe("cancelled");
-  expect(test.db.lobbyExpiry.matchId.find(cancelled)).toBeUndefined();
+  expect(test.db.lobbyExpiry.matchId.find(cancelled)).toBeNull();
   test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: active }));
   const startTimer = test.db.lobbyExpiry.matchId.find(active)!;
   test.withReducerTx(host, ctx => moduleExports.startMatch(ctx, { matchId: active }));
-  expect(test.db.lobbyExpiry.matchId.find(active)).toBeUndefined();
+  expect(test.db.lobbyExpiry.matchId.find(active)).toBeNull();
   expect(() => test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: active }))).toThrow("Lobby unavailable");
-  expect(test.db.lobbyExpiry.matchId.find(idle)).toBeDefined();
+  expect(test.db.lobbyExpiry.matchId.find(idle)).not.toBeNull();
   test.clock.advance(TimeDuration.fromMillis(LOBBY_RULES.idleTimeoutMs));
   for (const arg of [cancelTimer, startTimer]) test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg }));
   expect(test.db.match.id.find(active)?.phase).toBe("active");
