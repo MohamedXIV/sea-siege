@@ -445,7 +445,33 @@ it.skipIf(!reportDir||profile!=="smoke")("release capacity and isolated real ret
     await release.conn.reducers.createMatch({maxSlots:4});
     await until(()=>rows(release.conn,"myMatches").length===1,"release capacity 4");
     expect(rows(release.conn,"myMatches")[0].maxSlots).toBe(4);
-    await release.conn.reducers.cancelLobby({matchId:rows(release.conn,"myMatches")[0].id});
+    const releaseId=rows(release.conn,"myMatches")[0].id as bigint;
+    await release.conn.reducers.addBot({matchId:releaseId,difficulty:"normal"});
+    const releaseOutsider=await connect("sea-siege-runtime-ci");
+    const ownerSql=(q:string)=>canarySql(q,"sea-siege-runtime-ci");
+    ownerSql("INSERT INTO admission_control (id, paused) VALUES (0, true)");
+    expect(ownerSql("SELECT paused FROM admission_control WHERE id = 0")[0]).toEqual([[true]]);
+    const outsiderSql=(q:string)=>fetch(host+"/v1/database/sea-siege-runtime-ci/sql",{
+      method:"POST",headers:{Authorization:"Bearer "+releaseOutsider.token,"Content-Type":"text/plain"},
+      body:q,signal:AbortSignal.timeout(5000),
+    });
+    for(const q of ["SELECT * FROM admission_control",
+      "UPDATE admission_control SET paused = false WHERE id = 0",
+      "DELETE FROM admission_control WHERE id = 0",
+      "INSERT INTO admission_control (id, paused) VALUES (1, false)"])
+      expect((await outsiderSql(q)).ok,q).toBe(false);
+    expect(ownerSql("SELECT paused FROM admission_control WHERE id = 0")[0]).toEqual([[true]]);
+    await expect(release.conn.reducers.createMatch({maxSlots:2})).rejects.toThrow("temporarily paused");
+    await expect(release.conn.reducers.startMatch({matchId:releaseId})).rejects.toThrow("temporarily paused");
+    await expect(release.conn.reducers.addBot({matchId:releaseId,difficulty:"normal"})).rejects.toThrow("temporarily paused");
+    await expect(releaseOutsider.conn.reducers.joinMatch({matchId:releaseId})).rejects.toThrow("temporarily paused");
+    expect(rows(release.conn,"myMatches")[0].phase).toBe("lobby");
+    ownerSql("UPDATE admission_control SET paused = false WHERE id = 0");
+    await release.conn.reducers.startMatch({matchId:releaseId});
+    await until(()=>rows(release.conn,"myMatches")[0]?.phase==="active","owner reopened admission");
+    ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
+    expect(rows(release.conn,"myMatches")[0].phase).toBe("active");
+    console.log("REAL_ADMISSION_PAUSE: owner SQL pause/resume; outsider SQL read/write denied; active match preserved");
     await publishIsolatedVariant("retention-canary");
     const owner=await connect(retentionCanaryDatabase), outsider=await connect(retentionCanaryDatabase);
     await owner.conn.reducers.createMatch({maxSlots:4});

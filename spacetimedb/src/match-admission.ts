@@ -4,6 +4,15 @@ import { ADMISSION_RULES, ADMISSION_WINDOWS, utcWindowStart } from "./sim/admiss
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 
+export const ADMISSION_CONTROL_ID = 0;
+
+/** Absent row preserves existing deployments; operator inserts singleton
+ * before public access and changes it only via authenticated owner SQL. */
+export function requireAdmissionOpen(ctx: Ctx): void {
+  if (ctx.db.admissionControl.id.find(ADMISSION_CONTROL_ID)?.paused)
+    throw new SenderError("New match admission is temporarily paused; try again later");
+}
+
 function requirePhaseCapacity(ctx: Ctx, phase: "lobby" | "active", globalLimit: number, hostLimit: number): void {
   let total = 0, hosted = 0;
   // Existing phase index, short circuit at either limit. Historic rows never
@@ -32,6 +41,7 @@ function consume(ctx: Ctx, key: string, durationUs: bigint, limit: number, messa
 /** Same transaction as authoritative creation. Failure rolls back counters and
  * world writes. Global quota first bounds creation of per-identity rows. */
 export function admitLobbyCreation(ctx: Ctx): void {
+  requireAdmissionOpen(ctx);
   requirePhaseCapacity(ctx, "lobby", ADMISSION_RULES.maxOpenLobbies, ADMISSION_RULES.maxHostedLobbies);
   consume(ctx, "global:create", ADMISSION_WINDOWS.hourUs, ADMISSION_RULES.maxCreatesPerUtcHour,
     "Lobby creation rate limit reached; try again later");
@@ -42,6 +52,7 @@ export function admitLobbyCreation(ctx: Ctx): void {
 /** Called after existing host, roster and deadline checks, before any timer
  * or phase changes. A denied start leaves the lobby available for retry. */
 export function admitMatchStart(ctx: Ctx): void {
+  requireAdmissionOpen(ctx);
   requirePhaseCapacity(ctx, "active", ADMISSION_RULES.maxActiveMatches, ADMISSION_RULES.maxHostedActiveMatches);
   consume(ctx, "global:start", ADMISSION_WINDOWS.dayUs, ADMISSION_RULES.maxStartsPerUtcDay,
     "Daily match start limit reached; try again tomorrow (UTC)");

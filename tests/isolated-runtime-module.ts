@@ -49,8 +49,8 @@ export async function publishIsolatedVariant(variant: "eight-seat" | "retention-
 }
 
 /** Local publisher SQL, no token extraction or public diagnostic endpoint. */
-export function canarySql(query:string):unknown[][] {
-  const raw=execFileSync(cli(),["sql","--no-config","--server",host,"--format","json",retentionCanaryDatabase,query],
+export function canarySql(query:string, database:typeof retentionCanaryDatabase | "sea-siege-runtime-ci"=retentionCanaryDatabase):unknown[][] {
+  const raw=execFileSync(cli(),["sql","--no-config","--server",host,"--format","json",database,query],
     {encoding:"utf8",timeout:10000,stdio:["ignore","pipe","pipe"]});
   const result=JSON.parse(raw) as Array<{rows:unknown[]}>;
   if(!Array.isArray(result)||result.some(x=>!Array.isArray(x.rows)))throw Error("Unexpected SQL response");

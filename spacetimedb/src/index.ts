@@ -7,7 +7,7 @@ import spacetimedb, {
 import { deadlineMicroseconds } from "./sim/match-outcome.ts";
 import { MATCH_CAPACITY, validMatchCapacity } from "./sim/capacity-policy.ts";
 import { createEngineMatch } from "./match-creation.ts";
-import { admitLobbyCreation, admitMatchStart } from "./match-admission.ts";
+import { admitLobbyCreation, admitMatchStart, requireAdmissionOpen } from "./match-admission.ts";
 import { renewLobbyExpiry, requireLobbyWithinDeadline, disarmLobbyExpiry } from "./lobby-lifecycle.ts";
 import { factionKey, mayControlFaction } from "./sim/faction-ownership.ts";
 import { matchStillActive } from "./sim/match-outcome.ts";
@@ -65,6 +65,7 @@ export const joinMatch = spacetimedb.reducer(
     for (const member of ctx.db.matchMember.matchId.filter(matchId)) {
       if (member.identity.isEqual(ctx.sender)) return; // reconnect / idempotent join
     }
+    requireAdmissionOpen(ctx);
     const slot = Array.from({ length: lobby.maxSlots }, (_, index) => index).find(index => !occupied.has(index));
     if (slot === undefined) throw new SenderError("Lobby full");
     ctx.db.matchMember.insert({

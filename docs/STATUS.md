@@ -1,5 +1,7 @@
 # Sea Siege — Implementation Status
 
+> **Draft e61a53a validation:** 227 unit / 84 DB, three benchmark seeds, Standalone smoke/1/5/10/20 passed; 5 release profile within-budget, sixth start rejected, mean payload 7.31 kB/s, p95 scheduler delay bucket 5ms. Full profile pending at review. Operator pause and isolated Maincloud runbook candidate added, awaiting CI. No cloud publish or billing measurement.
+
 > **4 December 2026 draft evidence:** ba6bd86 Gameplay (227 unit / 79 DB), both subscription crossovers, Standalone smoke/1/5/10/20 passed; real retention canary 96+43 runtime rows removed, 4 standings retained. Full profile still pending at inspection. Admission guardrails candidate added; exact-head verification required. See [budget](./MAINCloud_LAUNCH_BUDGET.md), [retention](./MATCH_DATA_RETENTION.md). No cloud publish or public release.
 
 > **Online services reference · 4 December 2026:** [Nakama-inspired online services](./NAKAMA_ONLINE_SERVICES.md). Study upstream contracts/tests and adapt to SpacetimeDB; no second backend or broad feature implementation now. Current #12 remains the focus; #14 is the next lobby lifecycle integration point.

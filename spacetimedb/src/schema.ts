@@ -465,6 +465,16 @@ export const admissionWindow = table(
   },
 );
 
+/** Private operator switch. Only database-owner SQL may change it; no
+ * client reducer, public view, first-caller bootstrap or shared secret. */
+export const admissionControl = table(
+  { name: "admission_control" },
+  {
+    id: t.u32().primaryKey(),
+    paused: t.bool(),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -472,6 +482,6 @@ const spacetimedb = schema({
   structure, constructionSchedule,
   harvestOrder, productionOrder, economySchedule, projectile, combatImpact, combatSchedule, turretAim,
   attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
-  retentionProgress, retentionSchedule, admissionWindow,
+  retentionProgress, retentionSchedule, admissionWindow, admissionControl,
 });
 export default spacetimedb;

@@ -113,3 +113,40 @@ it("enforces global accepted-transition quotas and UTC day rollover without touc
   test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId:next}));
   expect(test.db.admissionWindow.key.find("global:start")!.accepted).toBe(1);
 });
+
+
+it("operator pause denies new allocations and starts, preserves existing memberships and lets matches drain",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth(2501),guest=auth(2502),internal=TestAuth.internal();
+  const create=()=>{
+    test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:4}));
+    return [...test.db.match.iter()].at(-1)!.id;
+  };
+  const active=create(), waiting=create(), cancellable=create();
+  for(const id of [active,waiting]){
+    test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId:id,difficulty:"normal"}));
+  }
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId:active}));
+  test.withReducerTx(guest,ctx=>moduleExports.joinMatch(ctx,{matchId:waiting}));
+  const originalTimer=test.db.lobbyExpiry.matchId.find(waiting);
+  const counts=[...test.db.admissionWindow.iter()];
+  test.withReducerTx(internal,ctx=>ctx.db.admissionControl.insert({id:0,paused:true}));
+  expect(()=>create()).toThrow("admission is temporarily paused");
+  expect(()=>test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId:waiting}))).toThrow("admission is temporarily paused");
+  expect(()=>test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId:waiting,difficulty:"normal"}))).toThrow("admission is temporarily paused");
+  expect(()=>test.withReducerTx(auth(2503),ctx=>moduleExports.joinMatch(ctx,{matchId:waiting}))).toThrow("admission is temporarily paused");
+  test.withReducerTx(guest,ctx=>moduleExports.joinMatch(ctx,{matchId:waiting}));
+  expect(test.db.lobbyExpiry.matchId.find(waiting)).toEqual(originalTimer);
+  expect([...test.db.admissionWindow.iter()]).toEqual(counts);
+  test.withReducerTx(host,ctx=>moduleExports.cancelLobby(ctx,{matchId:cancellable}));
+  expect(test.db.match.id.find(cancellable)?.phase).toBe("cancelled");
+  test.clock.advance(TimeDuration.fromMillis(MATCH_RULES.durationMs));
+  const deadline=[...test.db.matchDeadline.matchId.filter(active)][0]!;
+  test.withReducerTx(internal,ctx=>moduleExports.finishMatchAtDeadline(ctx,{arg:deadline}));
+  expect(test.db.match.id.find(active)?.phase).toBe("finished");
+  expect([...test.db.matchFinalStanding.matchId.filter(active)]).toHaveLength(2);
+  test.withReducerTx(internal,ctx=>ctx.db.admissionControl.id.update({id:0,paused:false}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId:waiting}));
+  expect(test.db.match.id.find(waiting)?.phase).toBe("active");
+  expect(test.db.admissionWindow.key.find("global:start")?.accepted).toBe(2);
+});

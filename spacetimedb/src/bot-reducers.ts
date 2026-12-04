@@ -1,6 +1,7 @@
 import { t, SenderError } from "spacetimedb/server";
 import spacetimedb from "./schema.ts";
 import { renewLobbyExpiry, requireLobbyWithinDeadline } from "./lobby-lifecycle.ts";
+import { requireAdmissionOpen } from "./match-admission.ts";
 import { BOT_RULES, type BotDifficulty } from "./sim/bot-policy.ts";
 import { firstFreeSlot, deriveBotSeed } from "./sim/bot-seats.ts";
 import { factionKey } from "./sim/faction-ownership.ts";
@@ -23,6 +24,7 @@ export const addBot = spacetimedb.reducer(
     if (!Object.prototype.hasOwnProperty.call(BOT_RULES.difficulties, difficulty))
       throw new SenderError("Invalid bot difficulty");
 
+    requireAdmissionOpen(ctx);
     const factions = Array.from(ctx.db.factionState.matchId.filter(matchId));
     const slot = firstFreeSlot(match.maxSlots, factions.map(row => row.slot));
     if (slot === null) throw new SenderError("Lobby full");
