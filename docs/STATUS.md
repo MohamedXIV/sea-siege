@@ -1,5 +1,7 @@
 # Sea Siege — Implementation Status
 
+> **2026-12-05 continuation:** [Agent handoff and delivery roadmap](./AGENT_HANDOFF.md). PR #69 frozen at verified 6a5f1d2; dependent PR #82 profile slice at 1fab16c passed Gameplay validation 47441638828 (227 unit, 89 DB, 4 full endurance selected tests, build). Real profile SDK smoke not yet run. Preserve both drafts. No public deployment or merge. Older dated entries below are historical.
+
 > **4 December 2026 verified hardening baseline:** 6a5f1d2 / Gameplay 47434400304 and Standalone 47434400276 all green (227 unit / 85 DB, 3 seeds, six runtime profiles). Real owner pause/reopen and outsider SQL read/write denial passed; real retention repeated; five-full naturally completed and quiet, lobby expiry elapsed 900001.187ms. #69 remains draft, no merge/cloud publish. New #71 Accounts & Profiles first backend slice on a dependent branch; [contract](./PLAYER_ACCOUNTS_AND_PROFILES.md). Cloud metering, human gameplay, abuse/security and integration remain release gates.
 
 > **Draft e61a53a validation:** 227 unit / 84 DB, three benchmark seeds, Standalone smoke/1/5/10/20 passed; 5 release profile within-budget, sixth start rejected, mean payload 7.31 kB/s, p95 scheduler delay bucket 5ms. Full profile pending at review. Operator pause and isolated Maincloud runbook candidate added, awaiting CI. No cloud publish or billing measurement.

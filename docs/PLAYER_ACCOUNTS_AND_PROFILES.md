@@ -22,3 +22,6 @@ Baseline: verified #69 head 6a5f1d26a447a6022e1b9d6a0832bbdf865dca09. This depen
 ## Verification / dependency
 
 #69 exact head: Gameplay 47434400304 (227 unit, 85 DB, 8 skipped selectors, 3 seeds, build and endurance), Standalone 47434400276 all six profiles, full job 145395856465 five complete and quiet=[], real TTL 900001.187ms; smoke 145395855813 verified owner pause/read-write denial and retention 96+43 rows removed. Cloud measurement, human playtest and broad abuse/security gates remain open. Preserve #69 branch; dependent profile branch can be reviewed separately and must not merge before base reconciliation. Existing CI push filter targets #69 branch and pull_request targets main; use a dependent draft against main for Gameplay CI (diff includes #69), retarget/reconcile after #69. Real runtime workflow needs an authorized dispatch on this branch; no workflow scope bypass.
+
+## 2026-12-05 validation update
+1fab16cbe29ddb5c9bdcb9b91c087234c9d18a51 / Gameplay 47441638828 job 145420605987 passed 227 root unit, 89 database tests (8 skipped selectors), all four new profile tests, generated bindings/build and four selected full endurance tests (6 skipped selectors). GitGuardian passed; benchmark matrix skipped on this PR event, not rerun. Actual profile SDK test remains unrun. See AGENT_HANDOFF.md for commands and next gates.
