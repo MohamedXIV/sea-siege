@@ -475,6 +475,25 @@ export const admissionControl = table(
   },
 );
 
+/** Private identity-to-account mapping. No credentials or provider secrets. */
+export const playerAccount = table(
+  { name: "player_account" },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    identity: t.identity().unique(),
+    createdAt: t.timestamp(),
+  },
+);
+
+/** Private canonical profile. Only explicit narrow projections expose it. */
+export const playerProfile = table(
+  { name: "player_profile" },
+  {
+    accountId: t.u64().primaryKey(),
+    handle: t.string().unique(),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -483,5 +502,6 @@ const spacetimedb = schema({
   harvestOrder, productionOrder, economySchedule, projectile, combatImpact, combatSchedule, turretAim,
   attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
   retentionProgress, retentionSchedule, admissionWindow, admissionControl,
+  playerAccount, playerProfile,
 });
 export default spacetimedb;

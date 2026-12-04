@@ -516,3 +516,64 @@ it.skipIf(!reportDir||profile!=="smoke")("release capacity and isolated real ret
     console.log("REAL_RETENTION_CANARY "+JSON.stringify(report));
   }finally{closing=true;for(const c of conns)c.disconnect();}
 },180000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real player identity/profile contract",async()=>{
+  // Separate clients on unmodified release DB; no added gameplay subscription.
+  const conns:DbConnection[]=[];
+  let closing=false;
+  const errors:string[]=[];
+  async function connect(token?:string){
+    let identity="",authToken="",applied=false;
+    const conn=DbConnection.builder().withUri(host).withDatabaseName("sea-siege-runtime-ci").withToken(token)
+      .onConnect((_,id,t)=>{identity=id.toHexString();authToken=t;})
+      .onConnectError((_,err)=>errors.push(String(err)))
+      .onDisconnect((_,err)=>{if(!closing)errors.push(String(err));}).build();
+    conns.push(conn);
+    await until(()=>!!identity||errors.length>0,"profile connect");
+    expect(errors).toEqual([]);
+    conn.subscriptionBuilder().onApplied(()=>{applied=true;}).onError(()=>errors.push("profile subscription failed"))
+      .subscribe("SELECT * FROM my_player_account");
+    await until(()=>applied||errors.length>0,"profile subscription");
+    expect(errors).toEqual([]);
+    return {conn,identity,token:authToken};
+  }
+  const mine=(c:DbConnection)=>Array.from(c.db.myPlayerAccount.iter());
+  const ownerSql=(q:string)=>canarySql(q,"sea-siege-runtime-ci");
+  try{
+    // The preceding admission smoke intentionally leaves release DB paused.
+    ownerSql("UPDATE admission_control SET paused = false WHERE id = 0");
+    const alice=await connect(), bob=await connect(), guest=await connect();
+    expect(mine(alice.conn)).toEqual([]);
+    await alice.conn.reducers.registerPlayerProfile({handle:"Fleet_One"});
+    await until(()=>mine(alice.conn).length===1,"profile created");
+    expect(mine(alice.conn)[0]?.handle).toBe("fleet_one");
+    await expect(bob.conn.reducers.registerPlayerProfile({handle:"FLEET_ONE"})).rejects.toThrow("unavailable");
+    expect(mine(bob.conn)).toEqual([]);
+    await bob.conn.reducers.registerPlayerProfile({handle:"fleet_two"});
+    await until(()=>mine(bob.conn).length===1,"second profile");
+    expect(mine(bob.conn)[0]?.accountId).not.toBe(mine(alice.conn)[0]?.accountId);
+    expect(await bob.conn.procedures.lookupPlayerProfile({handle:"Fleet_One"})).toEqual([
+      {accountId:mine(alice.conn)[0]!.accountId,handle:"fleet_one"}
+    ]);
+    expect(await guest.conn.procedures.lookupPlayerProfile({handle:"fleet_one"})).toEqual([]);
+    expect(mine(guest.conn)).toEqual([]);
+    const reload=await connect(alice.token);
+    expect(reload.identity).toBe(alice.identity);
+    expect(mine(reload.conn)).toEqual(mine(alice.conn));
+    await reload.conn.reducers.registerPlayerProfile({handle:"FLEET_ONE"});
+    expect(mine(reload.conn)).toEqual(mine(alice.conn));
+    for(const table of ["player_account","player_profile"]){
+      const forbidden=await fetch(host+"/v1/database/sea-siege-runtime-ci/sql",{
+        method:"POST",headers:{Authorization:"Bearer "+guest.token,"Content-Type":"text/plain"},
+        body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
+      });
+      expect(forbidden.ok,table).toBe(false);
+    }
+    expect(errors).toEqual([]);
+    console.log("REAL_PLAYER_PROFILES: identity reload, unique handle, private tables, bounded lookup passed");
+  }finally{
+    ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
+    closing=true;for(const c of conns)c.disconnect();
+  }
+},90000);

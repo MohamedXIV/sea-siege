@@ -759,3 +759,5 @@ export { advanceBots } from "./bot-simulation.ts";
 
 export { myVisibleEnemies, myStructures } from "./visibility-views.ts";
 export { myGeminiWorldChunks, myGeminiSalvage, myGeminiShips, myGeminiStructures } from "./gemini-world-views.ts";
+
+export { registerPlayerProfile, myPlayerAccount, lookupPlayerProfile } from "./player-profiles.ts";

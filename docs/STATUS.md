@@ -1,5 +1,7 @@
 # Sea Siege — Implementation Status
 
+> **4 December 2026 verified hardening baseline:** 6a5f1d2 / Gameplay 47434400304 and Standalone 47434400276 all green (227 unit / 85 DB, 3 seeds, six runtime profiles). Real owner pause/reopen and outsider SQL read/write denial passed; real retention repeated; five-full naturally completed and quiet, lobby expiry elapsed 900001.187ms. #69 remains draft, no merge/cloud publish. New #71 Accounts & Profiles first backend slice on a dependent branch; [contract](./PLAYER_ACCOUNTS_AND_PROFILES.md). Cloud metering, human gameplay, abuse/security and integration remain release gates.
+
 > **Draft e61a53a validation:** 227 unit / 84 DB, three benchmark seeds, Standalone smoke/1/5/10/20 passed; 5 release profile within-budget, sixth start rejected, mean payload 7.31 kB/s, p95 scheduler delay bucket 5ms. Full profile pending at review. Operator pause and isolated Maincloud runbook candidate added, awaiting CI. No cloud publish or billing measurement.
 
 > **4 December 2026 draft evidence:** ba6bd86 Gameplay (227 unit / 79 DB), both subscription crossovers, Standalone smoke/1/5/10/20 passed; real retention canary 96+43 runtime rows removed, 4 standings retained. Full profile still pending at inspection. Admission guardrails candidate added; exact-head verification required. See [budget](./MAINCloud_LAUNCH_BUDGET.md), [retention](./MATCH_DATA_RETENTION.md). No cloud publish or public release.
