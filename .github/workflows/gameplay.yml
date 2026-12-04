@@ -1,0 +1,35 @@
+name: Gameplay validation
+on:
+  push:
+    branches: [feat/strategic-bot-endurance]
+  pull_request:
+    branches: [main]
+    paths: ['spacetimedb/**', 'tests/**', 'package*.json', '.github/workflows/gameplay.yml']
+permissions:
+  contents: read
+concurrency:
+  group: gameplay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            spacetimedb/package-lock.json
+      - run: git rev-parse HEAD
+      - run: npm ci
+      - run: npm ci --prefix spacetimedb
+      - run: npm run db:typecheck
+      - run: npm run test:unit
+      - run: npm run db:test
+      - run: npm run build
