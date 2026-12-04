@@ -4,7 +4,7 @@
  */
 import { COMBAT_RULES } from './combat.ts';
 import { CONSTRUCTION_RULES, type StructureKind } from './construction.ts';
-import type { BotStructure, KnownDeposit, Position, VisibleEnemy, BotShip } from './bot-policy.ts';
+import type { BotDifficulty, BotStructure, KnownDeposit, Position, VisibleEnemy, BotShip } from './bot-policy.ts';
 
 export const STRATEGY_RULES = {
   localResourceRadius: COMBAT_RULES.weapons.cannon.range * 1.5,
@@ -13,6 +13,8 @@ export const STRATEGY_RULES = {
   maxLocalDeposits: 3,
   rearToleranceCells: 0.5,
   maxDefensePlatforms: 24,
+  economyScoutMinimum: 1,
+  fleetCaps: {easy: 6, normal: 10, hard: 14},
   preferredPlacementChecks: 8,
   defenseCaps: { easy: 2, normal: 3, hard: 4 },
   minimumRaidFleet: 2,
@@ -21,6 +23,16 @@ export const STRATEGY_RULES = {
   siegeCoreWeight: 3.0,
   distanceFloor: COMBAT_RULES.weapons.gunboat.range,
 } as const;
+/** One strategic construction objective, shared by adapter and policy. */
+export function constructionGoal(structures:readonly BotStructure[],
+  preparingRefits:boolean,difficulty:BotDifficulty):'shipyard'|'salvage_rig'|'workshop'|'cannon'|null{
+  const has=(kind:string)=>structures.some(s=>s.kind===kind&&(!s.complete||s.connected));
+  if(!has('shipyard'))return 'shipyard';
+  if(!has('salvage_rig'))return 'salvage_rig';
+  if(preparingRefits&&!has('workshop'))return 'workshop';
+  return structures.filter(s=>s.kind==='cannon'&&(!s.complete||s.connected)).length
+    <STRATEGY_RULES.defenseCaps[difficulty]?'cannon':null;
+}
 const range = COMBAT_RULES.weapons.cannon.range;
 const dist = (a: Position, b: Position) => Math.hypot(a.x-b.x,a.y-b.y);
 const idOrder = (a: {id: bigint}, b: {id: bigint}) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;

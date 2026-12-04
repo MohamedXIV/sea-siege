@@ -7,12 +7,13 @@ import { matchStillActive } from "./sim/match-outcome.ts";
 import { decodeTerrainChunks } from "./sim/navigation.ts";
 import { isNavigationCellBlocked } from "./sim/collision.ts";
 import { prepareStructurePlacement, CONSTRUCTION_RULES, type StructureKind } from "./sim/construction.ts";
-import { createPlacementStrategy, STRATEGY_RULES } from "./sim/bot-strategy.ts";
+import { constructionGoal, createPlacementStrategy } from "./sim/bot-strategy.ts";
+import { planMountedFootprint } from "./sim/bot-construction-plan.ts";
 import { ECONOMY_RULES, type ShipKind } from "./sim/economy.ts";
 import { COMBAT_RULES, terrainLineOfSight, weaponDefinition } from "./sim/combat.ts";
 import { angularDifference, desiredBearing } from "./sim/turret-aim.ts";
 import { SHIP_MOTION_RULES } from "./sim/ship-motion.ts";
-import { boundedBuildOrigins, orderedBuildOrigins } from "./sim/bot-observation.ts";
+
 import { dispatchHarvest, dispatchProduction } from "./sim/command-dispatch.ts";
 import { dispatchMaterialHarvest } from "./sim/material-harvest-command.ts";
 import { ADVANCED_RESOURCE_KINDS, type AdvancedResourceKind,
@@ -199,28 +200,27 @@ export const advanceBots = spacetimedb.reducer(
         queueLength:row.kind==="shipyard"?Array.from(ctx.db.productionOrder.yardId.filter(row.id)).length:0,
       }));
       const placement = createPlacementStrategy(ownObservedStructures,visibleEnemies,[...knownDeposits,...knownMaterials]);
-      const elapsed = nowUs - match.startedAtUs;
-      const placementEpoch = (elapsed > BOT_RULES.strategicTickUs
-        ? elapsed - BOT_RULES.strategicTickUs : 0n) / difficultyRule.intervalUs;
-      for (const kind of ["shipyard","salvage_rig","workshop","cannon","platform"] as const) {
-        if (faction.salvage<CONSTRUCTION_RULES.definitions[kind].cost) continue;
-        if ((kind==="shipyard" || kind==="salvage_rig" || kind==="workshop") &&
-            ownStructures.some(row=>row.kind===kind)) continue;
-        if (kind==="cannon" && ownObservedStructures.filter(row=>row.kind==="cannon" &&
-            (!row.complete||row.connected)).length>=STRATEGY_RULES.defenseCaps[difficulty]) continue;
-        let origins = orderedBuildOrigins(ownStructures, world.mapCells, kind !== "platform");
-        if (kind==="cannon" && placement) origins=origins.filter(placement.usefulCannon);
-        const ranked=placement ? origins.map(point=>({point,score:placement.score(kind,point)}))
-          .sort((a,b)=>b.score-a.score || a.point.y-b.point.y || a.point.x-b.point.x)
-          .map(row=>row.point) : origins;
-        // Prioritize high-utility locations without starving the remaining
-        // frontier. The combined validation budget remains unchanged.
-        const preferred=ranked.slice(0,STRATEGY_RULES.preferredPlacementChecks);
-        const candidates=preferred.concat(boundedBuildOrigins(ranked.slice(preferred.length),
-          placementEpoch,BOT_RULES.maxPlacementChecksPerKind-preferred.length));
-        for (const point of candidates) {
-          if (validatePlacement(kind,point.x,point.y)===null)
-            legalBuildCandidates.push({kind,gridX:point.x,gridY:point.y});
+      const goal=constructionGoal(ownObservedStructures,
+        currentWallet.oil>0||currentWallet.alloy>0,difficulty);
+      if(goal && faction.salvage>=CONSTRUCTION_RULES.definitions.platform.cost){
+        const plan=planMountedFootprint({
+          ownerSlot:bot.slot,salvage:faction.salvage,mapCells:world.mapCells,terrain,
+          structures:buildShapes,deposits:buildDeposits,hulls:buildHulls,
+        },goal,placement);
+        if(plan){
+          const {x,y}=plan.origin;
+          if(!plan.missing.length&&!plan.waiting&&validatePlacement(goal,x,y)===null){
+            legalBuildCandidates.push({kind:goal,gridX:x,gridY:y});
+          }else if(plan.missing.length){
+            // Invest only if the whole footprint and final structure are
+            // affordable; waiting accrues normal income, not more decks.
+            const cost=CONSTRUCTION_RULES.definitions[goal].cost+
+              plan.missing.length*CONSTRUCTION_RULES.definitions.platform.cost;
+            if(faction.salvage>=cost)
+              for(const point of plan.next)
+                if(validatePlacement("platform",point.x,point.y)===null)
+                  legalBuildCandidates.push({kind:"platform",gridX:point.x,gridY:point.y,supports:goal});
+          }
         }
       }
       const frontiers = new Map<string, { x: number; y: number }>();

@@ -10,7 +10,7 @@ import { COMBAT_RULES, type WeaponKind } from './combat.ts';
 import { desiredBearing, turretAligned } from './turret-aim.ts';
 import { type ResourceWallet, type AdvancedResourceKind, canAffordResources } from './materials.ts';
 import { SHIP_REFIT_RULES, type ShipRefitKind } from './ship-refits.ts';
-import { createPlacementStrategy, chooseRaidTarget, STRATEGY_RULES } from './bot-strategy.ts';
+import { constructionGoal, createPlacementStrategy, chooseRaidTarget, STRATEGY_RULES } from './bot-strategy.ts';
 
 export const BOT_RULES = {
   strategicTickUs: 1_000_000n,
@@ -41,7 +41,9 @@ export type KnownAdvancedDeposit = Readonly<{ id: bigint; kind: AdvancedResource
 export type LegalRefitCandidate = Readonly<{ workshopId: bigint; shipId: bigint;
   kind: ShipRefitKind }>;
 export type LegalBuildCandidate = Readonly<{ kind: 'platform' | 'shipyard' | 'salvage_rig' | 'cannon' | 'workshop';
-  gridX: number; gridY: number }>;
+  gridX: number; gridY: number;
+  /** Platform is only offered for this specific mounted footprint. */
+  supports?: Exclude<LegalBuildCandidate['kind'],'platform'> }>;
 export type BotObservation = Readonly<{
   slot: number;
   seed: number;
@@ -146,6 +148,10 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
   const yards = obs.structures.filter(s => s.kind === 'shipyard' && s.complete && s.connected)
     .sort((a, b) => sortBigint(a.id, b.id));
   const placement = createPlacementStrategy(obs.structures, liveEnemies, [...deposits, ...materials]);
+  const economyScout = ships.find(s=>s.kind==='scout');
+  const preparingRefits = wallet.oil > 0 || wallet.alloy > 0;
+  const goal = constructionGoal(obs.structures,preparingRefits,difficulty);
+  const queued = yards.reduce((n,y)=>n+y.queueLength,0);
   const canAdd = (): boolean => intents.length < rule.maxOrders;
   const emit = (intent: BotIntent, shipId?: bigint): void => {
     if (!canAdd()) return;
@@ -174,7 +180,8 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
     if (!target) {
       // Hard raids are assigned below to combat hulls, preserving the first
       // economy scout. All difficulties still respond to immediate threats.
-      if (difficulty === 'hard' && placement) continue;
+      // Never send the economy scout on optional local pursuit.
+      if (placement && (ship.id===economyScout?.id || difficulty==='hard')) continue;
       // A visible but out-of-range hostile is pursued through the same
       // persistent attack order as a human right-click (approach + engage).
       const approach = alternatives.filter(e => {
@@ -291,28 +298,18 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
   // Server-validated construction candidates only: no free-build AI cheats.
   // Count incomplete buildings toward expansion goals so a bot does not
   // queue duplicate shipyards/rigs while its first project is still building.
-  const shipyards = obs.structures.filter(s => s.kind === 'shipyard');
-  const rigs = obs.structures.filter(s => s.kind === 'salvage_rig');
-  const workshops = obs.structures.filter(s => s.kind === 'workshop');
-  const preparingRefits = wallet.oil > 0 || wallet.alloy > 0;
-  const cannons = obs.structures.filter(s=>s.kind==='cannon' && (!s.complete || s.connected));
-  const needsDefense = cannons.length < STRATEGY_RULES.defenseCaps[difficulty];
-  const canExpandDefense = needsDefense &&
-    obs.structures.filter(s=>s.kind==='platform').length < STRATEGY_RULES.maxDefensePlatforms;
-  const preference: LegalBuildCandidate['kind'][] =
-    shipyards.length === 0 ? ['shipyard', 'platform'] :
-    rigs.length === 0 ? ['salvage_rig', 'platform'] :
-    workshops.length === 0 && preparingRefits ?
-      ['workshop', 'platform'] : needsDefense ?
-      (canExpandDefense ? ['cannon','platform'] : ['cannon']) : [];
+  const platformCount = obs.structures.filter(s=>s.kind==='platform').length;
+  const preference: LegalBuildCandidate['kind'][] = goal ?
+    (platformCount<STRATEGY_RULES.maxDefensePlatforms?[goal,'platform']:[goal]):[];
   for (const kind of preference) {
     if (!canAdd()) break;
     const cost = CONSTRUCTION_RULES.definitions[kind].cost;
     if (obs.salvage - reservedSalvage < cost) continue;
     // After essential infrastructure, leave enough iron for a combat hull.
-    if (placement && yards.length && rigs.length && (kind==='cannon' || kind==='platform') &&
+    if (placement && goal==='cannon' && yards.length &&
         obs.salvage-reservedSalvage-cost<ECONOMY_RULES.ships.gunboat.cost) continue;
     const candidates = obs.legalBuildCandidates.filter(c => c.kind === kind &&
+      (kind !== 'platform' || c.supports===goal) &&
       (kind !== 'cannon' || !placement || placement.usefulCannon({x:c.gridX,y:c.gridY})))
       .sort((a, b) => (placement ? placement.score(kind,{x:b.gridX,y:b.gridY}) -
         placement.score(kind,{x:a.gridX,y:a.gridY}) : 0) || a.gridY-b.gridY || a.gridX-b.gridX);
@@ -328,10 +325,15 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
   // Queue only existing operational shipyards; pricing must be rechecked by DB.
   for (const yard of yards) {
     if (!canAdd()) break;
-    if (yard.queueLength >= rule.queueLimit) continue;
+    if (yard.queueLength >= rule.queueLimit ||
+        ships.length+queued>=STRATEGY_RULES.fleetCaps[difficulty]) continue;
     const siegeCount = ships.filter(s=>s.kind==='siege').length;
-    const kind: ShipKind = rule.aggression >= 2 && ships.length >= 3 &&
-      siegeCount * 3 < ships.length ? 'siege' :
+    const scoutCount=ships.filter(s=>s.kind==='scout').length;
+    // Recover an economy ship first after losses. Pending work is counted
+    // against fleet cap; only one replacement is queued while no scout lives.
+    if (scoutCount<STRATEGY_RULES.economyScoutMinimum && queued>0) continue;
+    const kind: ShipKind = scoutCount<STRATEGY_RULES.economyScoutMinimum ? 'scout' :
+      rule.aggression >= 2 && ships.length >= 3 && siegeCount * 3 < ships.length ? 'siege' :
       rule.aggression >= 1 ? 'gunboat' : 'scout';
     if (obs.salvage - reservedSalvage < ECONOMY_RULES.ships[kind].cost) continue;
     emit({ type: 'enqueue', yardId: yard.id, shipKind: kind });

@@ -9,6 +9,7 @@ import { generateDeterministicWorld } from "./sim/worldgen.ts";
 import { generateMaterialNodes } from "./sim/material-world.ts";
 import { deriveBotSeed } from "./sim/bot-seats.ts";
 import { BOT_RULES } from "./sim/bot-policy.ts";
+import { STRATEGY_RULES } from "./sim/bot-strategy.ts";
 import { MATCH_RULES } from "./sim/match-outcome.ts";
 import { ECONOMY_RULES } from "./sim/economy.ts";
 import { COMBAT_RULES } from "./sim/combat.ts";
@@ -115,6 +116,10 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     const balances = [...test.db.materialBalance.matchId.filter(matchId)];
     expect([...test.db.matchMember.matchId.filter(matchId)]).toHaveLength(expectedMembers);
     expect(factions).toHaveLength(slots);
+    for(const faction of factions.filter(f=>f.controller==="bot")){
+      expect(structures.filter(s=>s.ownerSlot===faction.slot&&s.kind==="platform").length)
+        .toBeLessThanOrEqual(STRATEGY_RULES.maxDefensePlatforms);
+    }
     expect(factions.every(f => f.salvage >= 0 && f.salvage <= ECONOMY_RULES.maxSalvage)).toBe(true);
     for (const n of [...test.db.salvageNode.matchId.filter(matchId),
       ...test.db.materialNode.matchId.filter(matchId)]) {
@@ -223,6 +228,10 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     botMaxMs: sorted[sorted.length - 1] ?? 0,
     ships: final.ships.length, structures: final.structures.length,
     refits: final.refits, queues: final.queues, factions: final.factions,
+    finalStructureKinds: Object.fromEntries([...new Set(final.structures.map(s=>String(s[2])))].sort()
+      .map(kind=>[kind,final.structures.filter(s=>s[2]===kind).length])),
+    peakStructures: Math.max(...samples.map(s=>s.structures.length)),
+    peakShips: Math.max(...samples.map(s=>s.ships.length)),
   }) + "\n");
   return samples; // timings deliberately excluded from deterministic comparison
 }
