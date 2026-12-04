@@ -12,6 +12,8 @@ export type PathOptions = Readonly<{
   maxExpanded?: number;
   /** Server-owned dynamic structures/units may block a destination cell. */
   blocked?: (x: number, y: number) => boolean;
+  /** Optional nonnegative additional travel cost; snapshot-pure callback. */
+  cellPenalty?: (x:number,y:number)=>number;
 }>;
 
 type OpenNode = { index: number; f: number; h: number };
@@ -84,7 +86,7 @@ export function findTerrainPath(
   const g = { x: Math.floor(goal.x), y: Math.floor(goal.y) };
   if (![start.x, start.y, goal.x, goal.y].every(Number.isFinite)) return null;
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < mapCells && y < mapCells;
-  const walkable = (x: number, y: number): boolean => {
+  const checkWalkable = (x: number, y: number): boolean => {
     for (let dy = -clearance; dy <= clearance; dy++) {
       for (let dx = -clearance; dx <= clearance; dx++) {
         const nx = x + dx, ny = y + dy;
@@ -95,6 +97,15 @@ export function findTerrainPath(
       }
     }
     return true;
+  };
+  // Occupancy is immutable during one search. Cache expensive hull checks,
+  // including diagonal corner tests, rather than repeating them per edge.
+  const walkCache=new Uint8Array(cells.length);
+  const walkable=(x:number,y:number):boolean=>{
+    if(!inside(x,y))return false;
+    const index=y*mapCells+x;
+    if(!walkCache[index])walkCache[index]=checkWalkable(x,y)?1:2;
+    return walkCache[index]===1;
   };
   if (!walkable(s.x, s.y) || !walkable(g.x, g.y)) return null;
   const startId = s.y * mapCells + s.x;
@@ -126,7 +137,10 @@ export function findTerrainPath(
         id = prev[id]!;
       }
       reversed.reverse();
-      return { waypoints: reversed, expanded, lengthCells: scores[goalId]! };
+      // Weighted score is not distance; keep existing lengthCells contract.
+      const lengthCells=options.cellPenalty?reversed.slice(1).reduce((sum,p,index)=>
+        sum+Math.hypot(p.x-reversed[index]!.x,p.y-reversed[index]!.y),0):scores[goalId]!;
+      return { waypoints: reversed, expanded, lengthCells };
     }
     const x = current.index % mapCells, y = Math.floor(current.index / mapCells);
     for (const [dx, dy] of DIRECTIONS) {
@@ -136,7 +150,11 @@ export function findTerrainPath(
       if (dx !== 0 && dy !== 0 && (!walkable(x + dx, y) || !walkable(x, y + dy))) continue;
       const neighbor = ny * mapCells + nx;
       if (closed[neighbor]) continue;
-      const newCost = scores[current.index]! + (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1);
+      const penalty=options.cellPenalty?.(nx,ny)??0;
+      if(!Number.isFinite(penalty)||penalty<0)throw new RangeError("invalid navigation penalty");
+      // Minimum step remains its geometric length, so octile heuristic
+      // is admissible and consistent even with weighted danger.
+      const newCost = scores[current.index]! + (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1)*(1+penalty);
       if (newCost >= scores[neighbor]!) continue;
       scores[neighbor] = newCost;
       prev[neighbor] = current.index;

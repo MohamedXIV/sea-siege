@@ -1,12 +1,12 @@
 import { schema, table, t } from "spacetimedb/server";
 
-/** Private authoritative Sea Siege tables. Only non-sensitive match metadata is public. */
-const match = table(
-  { name: "match", public: true },
+/** Canonical match metadata is private; discovery and member history use separate views. */
+export const match = table(
+  { name: "match" },
   {
     id: t.u64().primaryKey().autoInc(),
     host: t.identity(),
-    phase: t.string(),
+    phase: t.string().index("btree"),
     maxSlots: t.u32(),
     winnerSlot: t.i32(), // -1 for draw/unresolved
     victoryReason: t.string(),
@@ -407,6 +407,17 @@ export const matchDeadline = table(
   },
 );
 
+/** One idle-expiry wake per lobby. Its unique match key bounds pending work. */
+export const lobbyExpiry = table(
+  { name: "lobby_expiry" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    matchId: t.u64().unique(),
+    scheduledAt: t.scheduleAt(),
+    deadlineUs: t.i64(),
+  },
+);
+
 /** Single bounded server-only strategy timer per match, never one per bot. */
 export const botSchedule = table(
   { name: "bot_schedule" },
@@ -417,12 +428,80 @@ export const botSchedule = table(
   },
 );
 
+/** Private durable maintenance progress; not a game result or player-facing view. */
+export const retentionProgress = table(
+  { name: "retention_progress" },
+  {
+    matchId: t.u64().primaryKey(),
+    endedAtUs: t.i64(),
+    phase: t.string(),
+    status: t.string(), // queued | running | blocked | complete
+    deletedRows: t.u64(),
+    reason: t.string(),
+    updatedAtUs: t.i64(),
+  },
+);
+
+/** One future wake per newly terminal match. No periodic/global sweep. */
+export const retentionSchedule = table(
+  { name: "retention_schedule" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    matchId: t.u64().unique(),
+    dueAtUs: t.i64(),
+    endedAtUs: t.i64(),
+    scheduledAt: t.scheduleAt(),
+  },
+);
+
+/** Private accepted-transition counters. Stable keys, one row per host plus
+ * global hourly/daily counters. Never a client-writeable budget meter. */
+export const admissionWindow = table(
+  { name: "admission_window" },
+  {
+    key: t.string().primaryKey(),
+    windowStartUs: t.i64(),
+    accepted: t.u32(),
+  },
+);
+
+/** Private operator switch. Only database-owner SQL may change it; no
+ * client reducer, public view, first-caller bootstrap or shared secret. */
+export const admissionControl = table(
+  { name: "admission_control" },
+  {
+    id: t.u32().primaryKey(),
+    paused: t.bool(),
+  },
+);
+
+/** Private identity-to-account mapping. No credentials or provider secrets. */
+export const playerAccount = table(
+  { name: "player_account" },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    identity: t.identity().unique(),
+    createdAt: t.timestamp(),
+  },
+);
+
+/** Private canonical profile. Only explicit narrow projections expose it. */
+export const playerProfile = table(
+  { name: "player_profile" },
+  {
+    accountId: t.u64().primaryKey(),
+    handle: t.string().unique(),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
   materialNode, materialBalance, materialHarvestOrder,
   structure, constructionSchedule,
   harvestOrder, productionOrder, economySchedule, projectile, combatImpact, combatSchedule, turretAim,
-  attackOrder, matchFinalStanding, matchDeadline, botSchedule,
+  attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
+  retentionProgress, retentionSchedule, admissionWindow, admissionControl,
+  playerAccount, playerProfile,
 });
 export default spacetimedb;

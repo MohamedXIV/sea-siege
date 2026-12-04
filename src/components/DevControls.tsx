@@ -1,3 +1,4 @@
+import { MATCH_CAPACITY, publicSlotOptions } from "../../spacetimedb/src/sim/capacity-policy";
 import { useState } from "react";
 import {
   Compass,
@@ -20,6 +21,7 @@ export function DevControls() {
     identity,
     error,
     matches,
+    myMatches,
     activeMatchId,
     activeMatch,
     myMembership,
@@ -36,7 +38,7 @@ export function DevControls() {
     client,
   } = useSpacetime();
 
-  const [slots, setSlots] = useState<number>(2);
+  const [slots, setSlots] = useState<number>(MATCH_CAPACITY.minSlots);
   const [manualMatchId, setManualMatchId] = useState<string>("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [isActing, setIsActing] = useState(false);
@@ -128,6 +130,22 @@ export function DevControls() {
     }
   };
 
+  const handleCancel = async () => {
+    if (activeMatchId === null || isActing) return;
+    setIsActing(true);
+    setActionError(null);
+    try {
+      await client.cancelLobby(activeMatchId);
+      setShowBrowser(true);
+      setPlayer2Joined(false);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Could not cancel lobby");
+    } finally {
+      setIsActing(false);
+    }
+  };
+
+  const closedLobby = activeMatch?.phase === "cancelled" || activeMatch?.phase === "expired";
   const isHost =
     activeMatch && identity
       ? activeMatch.host.toHexString() === identity
@@ -260,7 +278,7 @@ export function DevControls() {
           </div>
 
           {/* Faction Telemetry */}
-          {myFaction && (
+          {myFaction && !closedLobby && (
             <div className="grid grid-cols-4 gap-1.5 text-center text-xs">
               <div className="bg-slate-900/60 p-2 rounded border border-border/40">
                 <div className="text-slate-400 text-[10px] uppercase">Salvage</div>
@@ -326,6 +344,10 @@ export function DevControls() {
                   >
                     <Play className="size-4" /> Start Match
                   </Button>
+                  <Button size="sm" variant="outline" disabled={isActing || status !== "connected"}
+                    onClick={() => void handleCancel()} className="w-full text-rose-300 border-rose-800">
+                    Cancel lobby
+                  </Button>
                 </>
               ) : (
                 <div className="text-xs text-center text-amber-300/90 bg-amber-950/20 border border-amber-800/30 py-2 rounded-md">
@@ -334,6 +356,10 @@ export function DevControls() {
               )}
             </div>
           )}
+
+          {closedLobby && <p role="status" className="text-xs text-amber-300">
+            {activeMatch.phase === "expired" ? "This lobby expired due to inactivity." : "The host cancelled this lobby."} No match result was recorded.
+          </p>}
 
           {/* Active Match Controls / Instructions */}
           {activeMatch.phase === "active" && (
@@ -380,10 +406,7 @@ export function DevControls() {
                 onChange={(e) => setSlots(Number(e.target.value))}
                 className="bg-slate-900 border border-border/60 rounded px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
               >
-                <option value={2}>2 Players (Duel)</option>
-                <option value={4}>4 Players</option>
-                <option value={6}>6 Players</option>
-                <option value={8}>8 Players (Full)</option>
+                {publicSlotOptions.map(count => <option key={count} value={count}>{count} factions{count === MATCH_CAPACITY.minSlots ? " (Duel)" : ""}</option>)}
               </select>
               <Button
                 onClick={handleCreate}
@@ -399,14 +422,14 @@ export function DevControls() {
           <div className="space-y-2 border-t border-border/60 pt-3">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <span className="font-semibold text-slate-300 flex items-center gap-1.5">
-                <Users className="size-3.5 text-cyan-400" /> Active / Open Matches
+                <Users className="size-3.5 text-cyan-400" /> Open Lobbies
               </span>
               <span>{matches.length} found</span>
             </div>
 
             {matches.length === 0 ? (
               <div className="text-xs text-slate-500 py-3 text-center bg-slate-900/40 rounded border border-border/30">
-                No active matches in database. Create one above!
+                No open lobbies. Create one above!
               </div>
             ) : (
               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -418,7 +441,7 @@ export function DevControls() {
                     <div>
                       <span className="font-bold text-slate-200">Match #{m.id.toString()}</span>
                       <span className="ml-2 text-[10px] text-slate-400 uppercase font-mono">
-                        [{m.phase}]
+                        {m.occupiedSlots}/{m.maxSlots}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -437,6 +460,24 @@ export function DevControls() {
               </div>
             )}
           </div>
+
+          {/* Authorized personal history is separate from public discovery. */}
+          {myMatches.length > 0 && (
+            <div className="space-y-2 border-t border-border/60 pt-3">
+              <div className="text-xs font-semibold text-slate-300">My Matches</div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {[...myMatches].sort((a, b) => a.id > b.id ? -1 : a.id < b.id ? 1 : 0).map(m => (
+                  <div key={m.id.toString()} className="flex items-center justify-between p-2 rounded bg-slate-900/70 border border-border/40 text-xs">
+                    <span>Match #{m.id.toString()} <span className="uppercase text-slate-400">{m.phase}</span></span>
+                    <Button size="sm" variant="outline" className="h-6 text-[11px]"
+                      disabled={isActing || status !== "connected"} onClick={() => handleJoin(m.id)}>
+                      {m.phase === "finished" ? "Results" : m.phase === "expired" || m.phase === "cancelled" ? "View" : "Resume"}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Manual ID Join */}
           <div className="flex gap-2 pt-1 border-t border-border/40">

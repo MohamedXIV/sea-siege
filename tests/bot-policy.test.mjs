@@ -75,3 +75,31 @@ test('rejects negative salvage, future observations, invalid ship positions and 
  assert.throws(()=>decideBot(obs({ships:[ship(1,'scout',p(Infinity,2))]}),'easy'),RangeError);
  assert.throws(()=>decideBot(obs(),'unlimited'),RangeError);
 });
+
+test('persistent attacks do not consume the next strategic budget',()=>{
+ const enemy={id:6n,entityType:'ship',position:p(2,5),observedAtUs:10_000_000n};
+ const attacking={...ship(1,'scout',p(2,2),0,true),
+   attackTarget:{targetType:'ship',targetId:6n}};
+ const build={kind:'shipyard',gridX:4,gridY:6};
+ const result=decideBot(obs({ships:[attacking],visibleEnemies:[enemy],
+   legalBuildCandidates:[build]}),'easy');
+ assert.deepEqual(result.intents,[{type:'build',...build}]);
+});
+test('a stale attack can be replaced, even when ship and structure IDs collide',()=>{
+ const attacking={...ship(1,'scout',p(2,2),0,true),
+   attackTarget:{targetType:'structure',targetId:6n}};
+ const enemy={id:6n,entityType:'ship',position:p(2,5),observedAtUs:10_000_000n};
+ assert.deepEqual(decideBot(obs({ships:[attacking],visibleEnemies:[enemy]}),'easy').intents,
+   [{type:'attack',shipId:1n,targetType:'ship',targetId:6n}]);
+});
+test('separate ship and structure IDs do not share a fire reservation',()=>{
+ const contacts=[
+   {id:6n,entityType:'ship',position:p(4,2),observedAtUs:10_000_000n},
+   {id:6n,entityType:'structure',position:p(14,2),observedAtUs:10_000_000n},
+ ];
+ const ships=[ship(1,'scout',p(2,2),0),ship(2,'scout',p(12,2),0)];
+ assert.deepEqual(decideBot(obs({ships,visibleEnemies:contacts}),'normal').intents,[
+   {type:'fire',shipId:1n,targetType:'ship',targetId:6n},
+   {type:'fire',shipId:2n,targetType:'structure',targetId:6n},
+ ]);
+});

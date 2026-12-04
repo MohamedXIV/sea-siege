@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { visibleResources, orderedBuildOrigins } from '../spacetimedb/src/sim/bot-observation.ts';
+import { visibleResources, orderedBuildOrigins, boundedBuildOrigins } from '../spacetimedb/src/sim/bot-observation.ts';
 const sensor=(x,y,radius)=>({position:{x,y},radius});
 const node=(id,x,y,remaining=100)=>({id:BigInt(id),gridX:x,gridY:y,remaining});
 
@@ -33,4 +33,15 @@ test('incomplete pads and unreachable bounds are not preferred',()=>{
  const pads=[{kind:'platform',channel:'surface',complete:false,gridX:1,gridY:1,width:1,height:1}];
  assert.deepEqual(orderedBuildOrigins(pads,10,true),[]);
  assert.throws(()=>orderedBuildOrigins(pads,1,true),RangeError);
+});
+
+test('bounded placement pages eventually cover every origin on a static frontier',()=>{
+ const origins=Array.from({length:41},(_,x)=>({x,y:2}));
+ const pages=[0n,1n,2n].map(epoch=>boundedBuildOrigins(origins,epoch,16));
+ assert.deepEqual(pages.map(page=>page.length),[16,16,9]);
+ assert.deepEqual(pages.flat(),origins);
+ assert.deepEqual(boundedBuildOrigins(origins,3n,16),pages[0]);
+ assert.deepEqual(boundedBuildOrigins(origins.slice(0,3),25n,16),origins.slice(0,3));
+ assert.throws(()=>boundedBuildOrigins(origins,0n,0),RangeError);
+ assert.throws(()=>boundedBuildOrigins(origins,-1n,16),RangeError);
 });
