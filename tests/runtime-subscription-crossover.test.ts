@@ -7,20 +7,24 @@ import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
 const reportDir=process.env.SEA_SIEGE_RUNTIME_REPORT_DIR;
 const order=process.env.SEA_SIEGE_SUBSCRIPTION_ORDER;
 const URL="http://127.0.0.1:33017",DATABASE="sea-siege-runtime-ci";
-const MATCHES=10,WINDOW_MS=12000,SETTLE_MS=2500,WARMUP_MS=20000;
-const roster=["hard","normal","easy","hard","normal","easy","hard"];
+const profile=process.env.SEA_SIEGE_SUBSCRIPTION_PROFILE??"single";
+if(!["single","fanout"].includes(profile))throw Error("Unknown subscription profile "+profile);
+const fanout=profile==="fanout";
+const MATCHES=fanout?5:10,HUMANS=fanout?4:1,PARTICIPANTS=MATCHES*HUMANS;
+const WINDOW_MS=12000,SETTLE_MS=2500,WARMUP_MS=20000;
+const roster=fanout?["hard","normal","easy","hard"]:["hard","normal","easy","hard","normal","easy","hard"];
 const sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const control=["SELECT * FROM match","SELECT * FROM my_memberships","SELECT * FROM my_faction_states"];
 const accessor=(q:string)=>q.slice("SELECT * FROM ".length).replace(/_([a-z])/g,(_,c:string)=>c.toUpperCase());
 type Wire={messages:number;bytes:number};
 type Handle=ReturnType<ReturnType<DbConnection["subscriptionBuilder"]>["subscribe"]>;
-type Client={conn:DbConnection;id:string;wire:Wire;extra?:Handle;matchId?:bigint;errors:string[]};
+type Client={conn:DbConnection;id:string;wire:Wire;extra?:Handle;matchId?:bigint;slot?:number;errors:string[]};
 async function until(predicate:()=>boolean,label:string,timeout=30000){
  const start=performance.now();
  while(!predicate()){if(performance.now()-start>timeout)throw Error("Timeout: "+label);await sleep(25);}
 }
 
-it.skipIf(!reportDir||!order)("same-live-match subscription crossover "+order,async()=>{
+it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossover "+order,async()=>{
  expect(["ABBA","BAAB"]).toContain(order);
  const all=[...readFileSync("src/network/spacetime-client.ts","utf8").matchAll(/"(SELECT \* FROM [a-z_]+)"/g)].map(m=>m[1]!);
  expect(new Set(all).size).toBe(18);
@@ -86,6 +90,26 @@ it.skipIf(!reportDir||!order)("same-live-match subscription crossover "+order,as
      if(c.matchId===undefined||(!full&&extra.includes(q)))expect(data,q).toHaveLength(0);
      else expect(data.every(row=>row.matchId===c.matchId),q).toBe(true);
    }
+   if(c.matchId===undefined)return;
+   // Within-match privacy: own ledgers, hulls and structures must never
+   // expose a teammate/opponent's private rows, even in the open battlefield.
+   const membership=rows(c,"myMemberships");
+   expect(membership).toHaveLength(1);
+   expect(membership[0].slot).toBe(c.slot);
+   const ledger=rows(c,"myFactionStates");
+   expect(ledger).toHaveLength(1);
+   expect(ledger[0].slot).toBe(c.slot);
+   if(full){
+     const ships=rows(c,"myShips"),structures=rows(c,"myStructures");
+     for(const name of ["myShips","myStructures","myMaterialBalances"])
+       expect(rows(c,name).every(row=>row.ownerSlot===c.slot),name).toBe(true);
+     const shipIds=new Set(ships.map(row=>row.id)),structureIds=new Set(structures.map(row=>row.id));
+     expect(rows(c,"myShipRefits").every(row=>shipIds.has(row.shipId))).toBe(true);
+     expect(rows(c,"myAttackOrders").every(row=>shipIds.has(row.shipId))).toBe(true);
+     expect(rows(c,"myProductionJobs").every(row=>structureIds.has(row.yardId))).toBe(true);
+     expect(rows(c,"myVisibleEnemies").every(row=>row.entityType==="ship"?
+       !shipIds.has(row.entityId):!structureIds.has(row.entityId))).toBe(true);
+   }
  };
  const state=(c:Client)=>{
    const m=rows(c,"match").find(r=>r.id===c.matchId),f=rows(c,"myFactionStates")[0];
@@ -96,20 +120,35 @@ it.skipIf(!reportDir||!order)("same-live-match subscription crossover "+order,as
  };
  const windows:any[]=[];
  try{
-   for(let i=0;i<MATCHES+1;i++)await connect();
-   const hosts=clients.slice(0,MATCHES),outsider=clients.at(-1)!;
-   expect(new Set(clients.map(c=>c.id)).size).toBe(MATCHES+1);
-   for(const c of hosts){
+   for(let i=0;i<PARTICIPANTS+1;i++)await connect();
+   const participants=clients.slice(0,PARTICIPANTS),outsider=clients.at(-1)!;
+   const groups=Array.from({length:MATCHES},(_,i)=>participants.slice(i*HUMANS,(i+1)*HUMANS));
+   const hosts=groups.map(g=>g[0]!);
+   const hostSet=new Set(hosts);
+   const toggled=fanout?participants.filter(c=>!hostSet.has(c)):hosts;
+   const wantsFull=(c:Client,full:boolean)=>full||(fanout&&hostSet.has(c));
+   expect(new Set(clients.map(c=>c.id)).size).toBe(PARTICIPANTS+1);
+   for(const group of groups){
+     const c=group[0]!;
      await c.conn.reducers.createMatch({maxSlots:8});
      await until(()=>rows(c,"myMemberships").length===1,"membership");
-     c.matchId=rows(c,"myMemberships")[0].matchId;
+     c.matchId=rows(c,"myMemberships")[0].matchId;c.slot=rows(c,"myMemberships")[0].slot;
+     for(const guest of group.slice(1)){
+       await guest.conn.reducers.joinMatch({matchId:c.matchId!});
+       await until(()=>rows(guest,"myMemberships").length===1,"guest membership");
+       const member=rows(guest,"myMemberships")[0];
+       guest.matchId=member.matchId;guest.slot=member.slot;
+       expect(guest.matchId).toBe(c.matchId);
+     }
+     expect(group.map(p=>p.slot)).toEqual(Array.from({length:HUMANS},(_,i)=>i));
      for(const difficulty of roster)await c.conn.reducers.addBot({matchId:c.matchId!,difficulty});
    }
+   expect(new Set(hosts.map(c=>c.matchId)).size).toBe(MATCHES);
    // Warm all clients with production subscriptions. The outsider retains
    // full subscriptions in both arms; every scoped row must remain absent.
    await Promise.all(clients.map(c=>setFull(c,true)));
    await Promise.all(hosts.map(c=>c.conn.reducers.startMatch({matchId:c.matchId!})));
-   for(const c of hosts){
+   for(const c of participants){
      await until(()=>rows(c,"myGeminiShips").length>=8,"initial battlefield");
      expect(rows(c,"myFactionStates")).toHaveLength(1);
      scoped(c,true);
@@ -119,38 +158,46 @@ it.skipIf(!reportDir||!order)("same-live-match subscription crossover "+order,as
    for(const [index,arm] of [...order!].entries()){
      const full=arm==="A";
      const transitionStart=performance.now();
-     await Promise.all(hosts.map(c=>setFull(c,full)));
+     await Promise.all(toggled.map(c=>setFull(c,full)));
      const transitionMs=performance.now()-transitionStart;
      // Subscription snapshots and unsubscribe removals are excluded from the
      // measured steady-state window. Transition duration is reported separately.
      await sleep(SETTLE_MS);
-     for(const c of hosts)scoped(c,full);
+     for(const c of participants)scoped(c,wantsFull(c,full));
      scoped(outsider,true);
      const before=await metrics("window-"+index+"-before");
-     const initial=hosts.map(state),wireBefore=clients.map(c=>({...c.wire}));
+     const initial=participants.map(state),wireBefore=clients.map(c=>({...c.wire}));
      const start=performance.now();
      await sleep(WINDOW_MS);
      const after=await metrics("window-"+index+"-after");
      const durationMs=performance.now()-start;
-     const final=hosts.map(state);
-     for(const c of hosts)scoped(c,full);
+     const final=participants.map(state);
+     for(const c of participants)scoped(c,wantsFull(c,full));
      scoped(outsider,true);
      for(const c of clients)expect(c.errors).toEqual([]);
      const histograms=summarizeRuntimeHistograms(before,after);
-     const wire=clients.map((c,i)=>({role:i===MATCHES?"outsider":"host",
+     const wire=clients.map((c,i)=>({role:c===outsider?"outsider":hostSet.has(c)?"host":"guest",
+       full:c.extra!==undefined,matchId:c.matchId?.toString(),
        bytes:c.wire.bytes-wireBefore[i]!.bytes,messages:c.wire.messages-wireBefore[i]!.messages}));
      const usable=initial.every(s=>s.phase==="active")&&final.every(s=>s.phase==="active");
      const quality=usable?assessBusyLoad(histograms,MATCHES,durationMs):null;
      const reducer=histograms.filter(h=>h.family==="spacetime_reducer_plus_query_duration_sec");
      const count=reducer.reduce((n,h)=>n+h.count,0),totalMs=reducer.reduce((n,h)=>n+h.count*h.meanMs,0);
      expect(count).toBeGreaterThan(0);
-     const window={index,arm:full?"full":"control",queries:full?18:3,transitionMs,durationMs,usable,
+     const playerWire=wire.filter(c=>c.role!=="outsider");
+     const fullWire=playerWire.filter(c=>c.full);
+     const totalBytes=playerWire.reduce((n,c)=>n+c.bytes,0),seconds=durationMs/1000;
+     const expectedFull=full?PARTICIPANTS:fanout?MATCHES:0;
+     expect(fullWire).toHaveLength(expectedFull);
+     const window={index,arm:full?"full":"control",fullPlayers:fullWire.length,transitionMs,durationMs,usable,
        initial,final,quality,histograms,wire,reducerCount:count,reducerPlusQueryMs:totalMs,
-       reducerPlusQueryMeanMs:totalMs/count,meanHostBytesPerSecond:wire.slice(0,MATCHES)
-         .reduce((n,c)=>n+c.bytes,0)/MATCHES/(durationMs/1000)};
+       reducerPlusQueryMeanMs:totalMs/count,
+       meanHostBytesPerSecond:playerWire.filter(c=>c.role==="host").reduce((n,c)=>n+c.bytes,0)/MATCHES/seconds,
+       meanFullPlayerBytesPerSecond:fullWire.length?fullWire.reduce((n,c)=>n+c.bytes,0)/fullWire.length/seconds:null,
+       totalPlayerBytesPerSecond:totalBytes/seconds,meanMatchBytesPerSecond:totalBytes/MATCHES/seconds};
      windows.push(window);
-     writeFileSync(reportDir+"/crossover.json",JSON.stringify({order,windows},null,2)+"\n");
-     console.log("RUNTIME_SUBSCRIPTION_WINDOW "+JSON.stringify({order,...window,initial:undefined,final:undefined,wire:undefined}));
+     writeFileSync(reportDir+"/crossover.json",JSON.stringify({profile,order,matches:MATCHES,humansPerMatch:HUMANS,botsPerMatch:roster.length,windows},null,2)+"\n");
+     console.log("RUNTIME_SUBSCRIPTION_WINDOW "+JSON.stringify({profile,order,...window,initial:undefined,final:undefined,wire:undefined}));
    }
    const aggregate=(arm:string)=>{
      const valid=windows.filter(w=>w.arm===arm&&w.usable);
@@ -159,10 +206,18 @@ it.skipIf(!reportDir||!order)("same-live-match subscription crossover "+order,as
        const row=byReducer[h.name]??={count:0,totalMs:0,meanMs:0};
        row.count+=h.count;row.totalMs+=h.count*h.meanMs;row.meanMs=row.totalMs/row.count;
      }
+     const average=(field:string)=>{
+       const values=valid.map(w=>w[field]).filter(v=>typeof v==="number");
+       return values.length?values.reduce((n,v)=>n+v,0)/values.length:null;
+     };
      return {windows:valid.length,byReducer,
-       meanHostBytesPerSecond:valid.length?valid.reduce((n,w)=>n+w.meanHostBytesPerSecond,0)/valid.length:null};
+       meanHostBytesPerSecond:average("meanHostBytesPerSecond"),
+       meanFullPlayerBytesPerSecond:average("meanFullPlayerBytesPerSecond"),
+       totalPlayerBytesPerSecond:average("totalPlayerBytesPerSecond"),
+       meanMatchBytesPerSecond:average("meanMatchBytesPerSecond")};
    };
-   const result={order,full:aggregate("full"),control:aggregate("control")};
+   const result={profile,order,matches:MATCHES,humansPerMatch:HUMANS,botsPerMatch:roster.length,
+     full:aggregate("full"),control:aggregate("control")};
    writeFileSync(reportDir+"/crossover-summary.json",JSON.stringify(result,null,2)+"\n");
    console.log("RUNTIME_SUBSCRIPTION "+JSON.stringify(result));
    expect(result.full.windows,"full active-cohort windows").toBe(2);

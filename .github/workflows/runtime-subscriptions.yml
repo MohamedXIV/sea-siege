@@ -4,6 +4,12 @@ on:
     branches: [feat/strategic-bot-endurance]
     paths: ['tests/runtime-subscription-crossover.test.ts', '.github/workflows/runtime-subscriptions.yml']
   workflow_dispatch:
+    inputs:
+      profile:
+        description: "Single-subscriber diagnostic or multi-player fanout"
+        type: choice
+        options: [fanout, single]
+        default: fanout
 permissions:
   contents: read
 concurrency:
@@ -62,6 +68,7 @@ jobs:
         env:
           SEA_SIEGE_RUNTIME_REPORT_DIR: ${{ runner.temp }}/sea-siege-runtime-report
           SEA_SIEGE_SUBSCRIPTION_ORDER: ${{ matrix.order }}
+          SEA_SIEGE_SUBSCRIPTION_PROFILE: ${{ inputs.profile || 'fanout' }}
         run: |
           set -euo pipefail
           export HOME="$RUNNER_TEMP/runtime-home"
@@ -98,7 +105,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: runtime-subscription-crossover-${{ matrix.order }}
+          name: runtime-subscription-${{ inputs.profile || 'fanout' }}-${{ matrix.order }}
           path: ${{ runner.temp }}/sea-siege-runtime-report
           retention-days: 14
           if-no-files-found: error
