@@ -1,0 +1,63 @@
+# Strategic bots — endurance baseline and decision-budget fixes (Issue #12)
+
+Date: 2026-12-04. Base: `a57ccd618321c7865f67dfb4ab3dc1eb99d7846d` (merged #42 gameplay). Independent of UI drafts #43–#68. No database schema/bindings change, no database publish/reset, no UI changes.
+
+## Source audit
+
+- `sim/bot-policy.ts`: pure deterministic intent selection, 4/2/1-second Easy/Normal/Hard cadence, 1/2/3 intent budgets. Existing real Iron, Oil/Alloy, refit, build, queue, move, defense/attack logic. Isotope has no spendable module yet.
+- `bot-simulation.ts`: one internal 1Hz match scheduler; observations include own state and match-scoped public contacts/deposits. Authoritative dispatchers revalidate costs, ownership, placement, navigation and combat. Existing persistent attack reducer already handles chase, turret aiming and firing.
+- `index.test.ts`: identity-free bot seats, one strategic scheduler, eight-seat setup and a single strategic tick, material gathering/refits, ownership and deadline regression. No full continuous eight-seat or bot-only run evidenced at this base.
+- `BOT_MATERIAL_STRATEGY.md` and older status sections are historical; #42 was merged 2026-11-19.
+
+## Baseline driver (before gameplay changes)
+
+Commit `dc2825f08d7178102f87fa10e0aeb3ca58c33d3c` adds `spacetimedb/src/bot-endurance.test.ts` only.
+
+The official module datastore harness drives the actual construction/economy/bot/motion/combat/deadline reducers on a fixed 100ms simulated clock. It uses a fixed world seed via isolated pre-start fixture preparation; production seed generation is unchanged. The bot-only fixture converts the bootstrap host faction to a server bot and removes its membership before start; no new production bot-only endpoint or mock client. This is not a live scheduler/connection simulation.
+
+Default cases: 15 simulated seconds with one human seat and seven bots; twice replay the 15-second two-bot opening and compare ordered gameplay samples. Optional soak: two full 12-minute two-bot matches with replay comparison, and one full one-human/seven-bot match. Human seat is idle, not an interactive human playtest.
+
+Each run logs BOT_SOAK with seed, seats, simulated duration, result, reducer call counts, wall time, bot transaction p95/max elapsed time, fleet/structure/queue/refit and resource counts. Runtime timings are NOT part of the replay comparison and are specific to this datastore harness, not Maincloud cost evidence. Invariants include bounded resource stocks, membership counts, deadline/standings and cancellation of key recurring schedules. The digest is a sampled gameplay projection, not a byte-for-byte dump of every DB table.
+
+## Focused implementation
+
+Commit `15addcad77c021c5a55a695577c55bd814b06a68`:
+
+1. A bot sees its own typed persistent attack target. If that contact is still alive, the existing combat scheduler continues the task without another rejected aim/fire/duplicate attack intent taking a strategic slot. A stale contact may be replaced through the same authorized attack dispatcher. Ship and structure target IDs are separately namespaced in fire reservations.
+2. Construction candidate checks rotate deterministically across pages of at most 16 origins per kind, instead of checking only the same first 16. Coverage applies to an unchanged frontier; dynamic frontiers can shift. The candidate snapshot is refreshed per due faction, and actual mutations still revalidate current authoritative state.
+3. Cache immutable deposit coordinates once per strategic transaction and snapshot structures/hulls once per due faction for candidate validation. No change to legal placement rules, spending, cadence or difficulty budgets.
+
+Four focused pure regression cases cover active-attack budget preservation, typed stale target replacement, independent ship/structure IDs and bounded placement page coverage.
+
+## Run evidence — pending
+
+No local execution, no exact-head typecheck/test or live SpacetimeDB measurement has been performed in this session. GitHub Actions runs were absent at the implementation SHA. No PASS claims. The baseline and improved commit are separately runnable.
+
+From a clean checkout with existing dependencies installed:
+
+```powershell
+git fetch origin
+git switch --detach dc2825f08d7178102f87fa10e0aeb3ca58c33d3c
+npm --prefix spacetimedb test -- src/bot-endurance.test.ts
+$env:SEA_SIEGE_BOT_SOAK = "1"
+npm --prefix spacetimedb test -- src/bot-endurance.test.ts
+Remove-Item Env:SEA_SIEGE_BOT_SOAK
+
+git switch feat/strategic-bot-endurance
+npm run db:typecheck
+npm run test:unit
+npm run db:test
+$env:SEA_SIEGE_BOT_SOAK = "1"
+npm --prefix spacetimedb test -- src/bot-endurance.test.ts
+Remove-Item Env:SEA_SIEGE_BOT_SOAK
+```
+
+For first local checkout use `git switch --track origin/feat/strategic-bot-endurance` instead. The harness is in-memory; no running SpacetimeDB server or publish/reset is required. If full soak exceeds the explicit test time budget, measure and report it; don't label it successful. Check exact SHA and capture BOT_SOAK lines. App typecheck/build and actual live client tests remain separate gates; do not run live client acceptance against a mismatched module.
+
+## Next measured increments (not implemented)
+
+- Actual baseline and improved measurements first, then improve prioritization using those results: current policy spends early decisions on all eligible harvesting ships, advanced resources before Iron when affordable, construction before production, and repeated cannon/platform expansion after essential buildings. Fleet composition is currently mostly fixed by difficulty/ship count.
+- Deliberate long-range offensive objective selection, economic reserve and mixed fleet roles. Current proactive approach only considers targets within 3x weapon range.
+- Recover from rejected/blocked harvesting routes and persistent unreachable attacks (the live-target optimization is not a full stuck-order recovery mechanism). Add target progress/backoff and choose legal alternate approach cells through the existing authoritative rules.
+- Deliberate workshop return and refit timing, including active harvesting order coordination. No invented Isotope spending.
+- Live standalone measurements, actual human-vs-seven playtest and no extra sockets, workload scaling and egress/compute. Keep #12 open until acceptance is verified.
