@@ -27,7 +27,9 @@ export type BotDifficulty = keyof typeof BOT_RULES.difficulties;
 export type Position = Readonly<{ x: number; y: number }>;
 export type BotShip = Readonly<{ id: bigint; kind: ShipKind; position: Position;
   hp: number; turretAngleDeg: number; busy: boolean;
-  harvestingMaterial?: AdvancedResourceKind }>;
+  harvestingMaterial?: AdvancedResourceKind;
+  /** Own persistent attack order, never an opponent's private command. */
+  attackTarget?: Readonly<{ targetType: 'ship' | 'structure'; targetId: bigint }> }>;
 export type BotStructure = Readonly<{ id: bigint; kind: string; position: Position;
   complete: boolean; connected: boolean; queueLength: number }>;
 export type VisibleEnemy = Readonly<{ id: bigint; entityType: 'ship' | 'structure';
@@ -123,12 +125,12 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
   const intents: BotIntent[] = [];
   let reservedSalvage = 0;
   const usedShips = new Set<bigint>();
-  const occupiedTargets = new Set<bigint>();
+  const occupiedTargets = new Set<string>();
   const reservedMaterialNodes = new Set<bigint>();
   const ships = [...obs.ships].sort((a, b) => sortBigint(a.id, b.id));
   const liveEnemies = obs.visibleEnemies.filter(e =>
     obs.nowUs - e.observedAtUs <= BOT_RULES.maxIntelAgeUs,
-  ).sort((a, b) => sortBigint(a.id, b.id));
+  ).sort((a, b) => sortBigint(a.id, b.id) || a.entityType.localeCompare(b.entityType));
   const deposits = obs.knownDeposits.filter(n => n.remaining > 0)
     .sort((a, b) => sortBigint(a.id, b.id));
   const wallet = obs.wallet ?? { iron: obs.salvage, oil: 0, alloy: 0, isotope: 0 };
@@ -154,6 +156,11 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
     if (!canAdd()) break;
     const weapon = COMBAT_RULES.weapons[ship.kind as WeaponKind];
     if (!weapon) continue;
+    // Persistent combat owns chase, aim and fire. Do not spend a strategic
+    // slot on an intent the authoritative adapter would discard.
+    const active = ship.attackTarget;
+    if (active && liveEnemies.some(e =>
+      e.id === active.targetId && e.entityType === active.targetType)) continue;
     const target = liveEnemies.filter(e => distance(ship.position, e.position) > 0 &&
       distance(ship.position, e.position) <=
       Math.min(weapon.range, weapon.vision) * rule.defenseRangeScale)
@@ -174,12 +181,18 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
       }, ship.id);
       continue;
     }
+    if (active) {
+      emit({ type: 'attack', shipId: ship.id,
+        targetType: target.entityType, targetId: target.id }, ship.id);
+      continue;
+    }
+    const targetKey = target.entityType + ':' + target.id.toString();
     const desired = desiredBearing(ship.position, target.position);
     if (!turretAligned(ship.turretAngleDeg, desired)) {
       emit({ type: 'aim', shipId: ship.id, angleDeg: desired }, ship.id);
-    } else if (!occupiedTargets.has(target.id)) {
+    } else if (!occupiedTargets.has(targetKey)) {
       emit({ type: 'fire', shipId: ship.id, targetType: target.entityType, targetId: target.id }, ship.id);
-      occupiedTargets.add(target.id);
+      occupiedTargets.add(targetKey);
     }
   }
 

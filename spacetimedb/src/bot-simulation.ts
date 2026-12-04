@@ -11,7 +11,7 @@ import { ECONOMY_RULES, type ShipKind } from "./sim/economy.ts";
 import { COMBAT_RULES, terrainLineOfSight, weaponDefinition } from "./sim/combat.ts";
 import { angularDifference, desiredBearing } from "./sim/turret-aim.ts";
 import { SHIP_MOTION_RULES } from "./sim/ship-motion.ts";
-import { orderedBuildOrigins } from "./sim/bot-observation.ts";
+import { boundedBuildOrigins, orderedBuildOrigins } from "./sim/bot-observation.ts";
 import { dispatchHarvest, dispatchProduction } from "./sim/command-dispatch.ts";
 import { dispatchMaterialHarvest } from "./sim/material-harvest-command.ts";
 import { ADVANCED_RESOURCE_KINDS, type AdvancedResourceKind,
@@ -86,19 +86,13 @@ export const advanceBots = spacetimedb.reducer(
       footprints: currentShapes().filter(row => row.channel === "surface")
         .map(row => ({ x: row.gridX, y: row.gridY, width: row.width, height: row.height })),
     });
-    const canBuild = (kind: StructureKind, slot: number, gridX: number, gridY: number,
-      salvage: number): boolean => validateStructurePlacement({
-        kind, ownerSlot: slot, gridX, gridY, salvage,
-        mapCells: world.mapCells, terrain,
-        structures: currentShapes().map(row => ({ ...row, kind: row.kind as StructureKind })),
-        deposits: [
-          ...Array.from(ctx.db.salvageNode.matchId.filter(match.id))
-            .map(row => ({ x: row.gridX, y: row.gridY })),
-          ...Array.from(ctx.db.materialNode.matchId.filter(match.id))
-            .map(row => ({ x: row.gridX, y: row.gridY })),
-        ],
-        hulls: currentHulls(),
-      }) === null;
+    // Deposit coordinates are immutable during a strategic reducer.
+    const buildDeposits = [
+      ...Array.from(ctx.db.salvageNode.matchId.filter(match.id))
+        .map(row => ({ x: row.gridX, y: row.gridY })),
+      ...Array.from(ctx.db.materialNode.matchId.filter(match.id))
+        .map(row => ({ x: row.gridX, y: row.gridY })),
+    ];
 
     // Observe public battlefield locations and bot-owned data only.
     // Opponent wallets, queues, identities and upgrades never enter policy.
@@ -183,12 +177,22 @@ export const advanceBots = spacetimedb.reducer(
       // Each one is validated against the SAME physical construction rules as
       // a human build command. Search is capped per kind per strategic tick.
       const legalBuildCandidates: BotObservation["legalBuildCandidates"][number][] = [];
+      // Refresh once per due bot (earlier bots may have built already).
+      // Dispatch still checks the latest rows before committing a build.
+      const buildShapes = currentShapes().map(row => ({ ...row, kind: row.kind as StructureKind }));
+      const buildHulls = currentHulls();
+      const elapsed = nowUs - match.startedAtUs;
+      const placementEpoch = (elapsed > BOT_RULES.strategicTickUs
+        ? elapsed - BOT_RULES.strategicTickUs : 0n) / difficultyRule.intervalUs;
       for (const kind of ["shipyard","salvage_rig","workshop","cannon","platform"] as const) {
-        let checked = 0;
-        const candidates = orderedBuildOrigins(ownStructures,world.mapCells,kind !== "platform");
+        const origins = orderedBuildOrigins(ownStructures, world.mapCells, kind !== "platform");
+        const candidates = boundedBuildOrigins(origins, placementEpoch, BOT_RULES.maxPlacementChecksPerKind);
         for (const point of candidates) {
-          if (checked++ >= BOT_RULES.maxPlacementChecksPerKind) break;
-          if (canBuild(kind, bot.slot, point.x, point.y, faction.salvage))
+          if (validateStructurePlacement({
+            kind, ownerSlot: bot.slot, gridX: point.x, gridY: point.y,
+            salvage: faction.salvage, mapCells: world.mapCells, terrain,
+            structures: buildShapes, deposits: buildDeposits, hulls: buildHulls,
+          }) === null)
             legalBuildCandidates.push({ kind, gridX: point.x, gridY: point.y });
         }
       }
@@ -220,6 +224,12 @@ export const advanceBots = spacetimedb.reducer(
             ctx.db.harvestOrder.shipId.find(row.id) ||
             ctx.db.materialHarvestOrder.shipId.find(row.id) ||
             ctx.db.attackOrder.shipId.find(row.id)),
+          attackTarget: (() => {
+            const order = ctx.db.attackOrder.shipId.find(row.id);
+            if (!order || order.matchId !== match.id ||
+                (order.targetType !== "ship" && order.targetType !== "structure")) return undefined;
+            return { targetType: order.targetType, targetId: order.targetId };
+          })(),
           harvestingMaterial: (() => {
             const order = ctx.db.materialHarvestOrder.shipId.find(row.id);
             const node = order ? ctx.db.materialNode.id.find(order.nodeId) : null;
