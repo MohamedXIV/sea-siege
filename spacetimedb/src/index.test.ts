@@ -819,6 +819,25 @@ it("destroying the last hostile Command Core eliminates its faction and ends the
   const own = [...test.db.ship.matchId.filter(matchId)][0]!;
   const enemyCore = [...test.db.structure.matchId.filter(matchId)]
     .find(row => row.ownerSlot === 1 && row.kind === "command_core")!;
+  const ownCore=[...test.db.structure.matchId.filter(matchId)]
+    .find(row=>row.ownerSlot===0&&row.kind==="command_core")!;
+  test.withReducerTx(alice,ctx=>moduleExports.placeStructure(ctx,{
+    matchId,kind:"platform",gridX:ownCore.gridX+3,gridY:ownCore.gridY+1,
+  }));
+  const pending=[...test.db.constructionSchedule.iter()][0]!;
+  expect(pending).toBeDefined();
+  const carol=auth("carol",3n),dave=auth("dave",4n);
+  test.withReducerTx(carol,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const other=[...test.db.match.iter()].find(row=>row.id!==matchId)!.id;
+  test.withReducerTx(dave,ctx=>moduleExports.joinMatch(ctx,{matchId:other}));
+  test.withReducerTx(carol,ctx=>moduleExports.startMatch(ctx,{matchId:other}));
+  const otherCore=[...test.db.structure.matchId.filter(other)]
+    .find(row=>row.ownerSlot===0&&row.kind==="command_core")!;
+  test.withReducerTx(carol,ctx=>moduleExports.placeStructure(ctx,{
+    matchId:other,kind:"platform",gridX:otherCore.gridX+3,gridY:otherCore.gridY+1,
+  }));
+  const otherPending=[...test.db.constructionSchedule.iter()].find(row=>row.scheduledId!==pending.scheduledId)!;
+  expect(otherPending).toBeDefined();
   test.withReducerTx(TestAuth.internal(), ctx => {
     ctx.db.structure.id.update({
       ...enemyCore, gridX: Math.floor(own.x + 2),
@@ -843,6 +862,10 @@ it("destroying the last hostile Command Core eliminates its faction and ends the
   expect(resultRows).toHaveLength(2);
   expect(resultRows.find(row => row.slot === 1)?.eliminated).toBe(true);
   expect(resultRows.find(row => row.slot === 0)?.coreHp).toBeGreaterThan(0);
+  expect(test.db.constructionSchedule.scheduledId.find(pending.scheduledId)).toBeFalsy();
+  expect(test.db.constructionSchedule.scheduledId.find(otherPending.scheduledId)).toEqual(otherPending);
+  expect(test.db.structure.id.find(pending.structureId)?.complete).toBe(false);
+  expect(test.db.match.id.find(other)?.phase).toBe("active");
   expect(moduleExports.myCompletedStandings(test.viewContext(alice))).toHaveLength(2);
   expect(moduleExports.myCompletedStandings(test.viewContext(bob))).toHaveLength(2);
 });

@@ -1,6 +1,7 @@
 import spacetimedb, { matchDeadline } from "./schema.ts";
 import { resolveMatchOutcome } from "./sim/match-outcome.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
+import { cancelMatchConstruction } from "./match-cleanup.ts";
 
 /**
  * Deadline is a one-shot schedule row, created exactly once by startMatch.
@@ -64,11 +65,7 @@ export const finishMatchAtDeadline = spacetimedb.reducer(
       ctx.db.motionSchedule.scheduledId.delete(row.scheduledId);
     for (const row of Array.from(ctx.db.combatSchedule.matchId.filter(match.id)))
       ctx.db.combatSchedule.scheduledId.delete(row.scheduledId);
-    for (const row of Array.from(ctx.db.constructionSchedule.iter())) {
-      const structure = ctx.db.structure.id.find(row.structureId);
-      if (structure?.matchId === match.id)
-        ctx.db.constructionSchedule.scheduledId.delete(row.scheduledId);
-    }
+    cancelMatchConstruction(ctx,match.id);
     for (const projectile of Array.from(ctx.db.projectile.matchId.filter(match.id)))
       ctx.db.projectile.id.delete(projectile.id);
     for (const aim of Array.from(ctx.db.turretAim.matchId.filter(match.id)))

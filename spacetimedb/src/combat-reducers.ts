@@ -21,6 +21,7 @@ import { createThreatRouting, type CellPenalty } from "./sim/bot-threat-navigati
 import { mayControlFaction } from "./sim/faction-ownership.ts";
 import { chooseDefenseTarget } from "./sim/defense-targeting.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
+import { cancelMatchConstruction } from "./match-cleanup.ts";
 
 
 /**
@@ -390,6 +391,7 @@ export const advanceCombat = spacetimedb.reducer(
         ctx.db.motionSchedule.scheduledId.delete(job.scheduledId);
       for (const job of Array.from(ctx.db.botSchedule.matchId.filter(matchId)))
         ctx.db.botSchedule.scheduledId.delete(job.scheduledId);
+      cancelMatchConstruction(ctx,matchId);
       for (const job of Array.from(ctx.db.projectile.matchId.filter(matchId)))
         ctx.db.projectile.id.delete(job.id);
       for (const job of Array.from(ctx.db.turretAim.matchId.filter(matchId)))
