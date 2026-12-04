@@ -3,15 +3,32 @@ import { readFileSync,writeFileSync } from "node:fs";
 import { DbConnection } from "../src/module_bindings";
 import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
 import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
+import { decodeTerrainChunks,findTerrainPath } from "../spacetimedb/src/sim/navigation.ts";
+import { prepareNavigationBlocker } from "../spacetimedb/src/sim/collision.ts";
 
 const reportDir=process.env.SEA_SIEGE_RUNTIME_REPORT_DIR;
 const order=process.env.SEA_SIEGE_SUBSCRIPTION_ORDER;
 const URL="http://127.0.0.1:33017",DATABASE="sea-siege-runtime-ci";
 const profile=process.env.SEA_SIEGE_SUBSCRIPTION_PROFILE??"single";
-if(!["single","fanout"].includes(profile))throw Error("Unknown subscription profile "+profile);
-const fanout=profile==="fanout";
+if(!["single","fanout","active"].includes(profile))throw Error("Unknown subscription profile "+profile);
+const active=profile==="active";
+const fanout=profile!=="single";
 const MATCHES=fanout?5:10,HUMANS=fanout?4:1,PARTICIPANTS=MATCHES*HUMANS;
-const WINDOW_MS=12000,SETTLE_MS=2500,WARMUP_MS=20000;
+const WINDOW_MS=active?20000:12000,SETTLE_MS=2500,WARMUP_MS=20000;
+const COMMAND_INTERVAL_MS=2000;
+type CommandKind="move"|"attack"|"aim"|"stop";
+type CommandSample={player:number;kind:CommandKind;latencyMs:number;ok:boolean;error?:string};
+const commandKinds:CommandKind[]=["move","attack","aim","stop"];
+function latencySummary(samples:CommandSample[]){
+ const accepted=samples.filter(s=>s.ok).map(s=>s.latencyMs).sort((a,b)=>a-b);
+ const percentile=(p:number)=>accepted.length?accepted[Math.ceil(accepted.length*p)-1]:null;
+ return {attempted:samples.length,accepted:accepted.length,rejected:samples.length-accepted.length,
+   p50Ms:percentile(.5),p95Ms:percentile(.95),p99Ms:percentile(.99),
+   maxMs:accepted.at(-1)??null,
+   byKind:Object.fromEntries(commandKinds.map(k=>[k,{attempted:samples.filter(s=>s.kind===k).length,
+     accepted:samples.filter(s=>s.kind===k&&s.ok).length}])),
+   acceptedPlayers:new Set(samples.filter(s=>s.ok).map(s=>s.player)).size};
+}
 const roster=fanout?["hard","normal","easy","hard"]:["hard","normal","easy","hard","normal","easy","hard"];
 const sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const control=["SELECT * FROM match","SELECT * FROM my_memberships","SELECT * FROM my_faction_states"];
@@ -123,6 +140,60 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
      visibleShips:c.extra?rows(c,"myGeminiShips").length:null,
      visibleStructures:c.extra?rows(c,"myGeminiStructures").length:null};
  };
+ // Test driver only: use the public battlefield and the same pure
+ // navigation geometry to choose plausible nearby move destinations.
+ // All commands still travel through ordinary authenticated SDK reducers.
+ const terrains=new Map<bigint,{mapCells:number;terrain:Uint8Array}>();
+ function movementTarget(c:Client,ship:any,pulse:number){
+   let world=terrains.get(c.matchId!);
+   if(!world){
+     const chunks=rows(c,"myGeminiWorldChunks"),mapCells=chunks[0]?.mapCells;
+     if(!mapCells)return null;
+     world={mapCells,terrain:decodeTerrainChunks(mapCells,chunks)};
+     terrains.set(c.matchId!,world);
+   }
+   const env={...world,vessels:rows(c,"myGeminiShips").map(v=>({id:v.id,x:v.x,y:v.y,radius:v.radiusCells})),
+     footprints:rows(c,"myGeminiStructures").filter(s=>s.channel==="surface")
+       .map(s=>({x:s.gridX,y:s.gridY,width:s.width,height:s.height}))};
+   const blocked=prepareNavigationBlocker(env,ship.radiusCells,ship.id);
+   const offsets=[[3,0],[0,3],[-3,0],[0,-3],[3,3],[-3,3],[-3,-3],[3,-3]];
+   for(let n=0;n<offsets.length;n++){
+     const [dx,dy]=offsets[(pulse+n+(c.slot??0))%offsets.length]!;
+     const target={x:Math.floor(ship.x)+.5+dx,y:Math.floor(ship.y)+.5+dy};
+     if(findTerrainPath(world.terrain,world.mapCells,ship,target,{blocked})?.waypoints.length!>1)return target;
+   }
+   return null;
+ }
+ async function command(c:Client,player:number,pulse:number):Promise<CommandSample|null>{
+   const own=state(c);
+   if(own.phase!=="active"||own.eliminated)return null;
+   const ship=rows(c,"myShips").filter(s=>s.hp>0).sort((a,b)=>a.id<b.id?-1:1)[0];
+   if(!ship)return null;
+   let kind=commandKinds[(pulse+player)%commandKinds.length]!;
+   let invoke:()=>Promise<void>;
+   if(kind==="move"){
+     const target=movementTarget(c,ship,pulse);
+     if(!target)return null;
+     invoke=()=>c.conn.reducers.issueShipOrder({shipId:ship.id,targetX:target.x,targetY:target.y});
+   }else if(kind==="attack"){
+     const targets=rows(c,"myVisibleEnemies").filter(t=>t.entityType==="ship"||t.entityType==="structure")
+       .sort((a,b)=>Math.hypot(a.x-ship.x,a.y-ship.y)-Math.hypot(b.x-ship.x,b.y-ship.y));
+     const target=targets[0];
+     if(!target)return null;
+     invoke=()=>c.conn.reducers.issueAttackOrder({shipId:ship.id,targetType:target.entityType,targetId:target.entityId});
+   }else if(kind==="aim"){
+     invoke=()=>c.conn.reducers.aimWeapon({sourceType:"ship",sourceId:ship.id,desiredAngleDeg:(ship.turretAngleDeg+90)%360});
+   }else{
+     invoke=()=>c.conn.reducers.stopShip({shipId:ship.id});
+   }
+   const start=performance.now();
+   try{
+     await invoke(); // SDK 2.14 resolves after ReducerResult, not socket send.
+     return {player,kind,latencyMs:performance.now()-start,ok:true};
+   }catch(err){
+     return {player,kind,latencyMs:performance.now()-start,ok:false,error:String(err).slice(0,250)};
+   }
+ }
  const windows:any[]=[];
  try{
    for(let i=0;i<PARTICIPANTS+1;i++)await connect();
@@ -130,8 +201,8 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
    const groups=Array.from({length:MATCHES},(_,i)=>participants.slice(i*HUMANS,(i+1)*HUMANS));
    const hosts=groups.map(g=>g[0]!);
    const hostSet=new Set(hosts);
-   const toggled=fanout?participants.filter(c=>!hostSet.has(c)):hosts;
-   const wantsFull=(c:Client,full:boolean)=>full||(fanout&&hostSet.has(c));
+   const toggled=active?[]:fanout?participants.filter(c=>!hostSet.has(c)):hosts;
+   const wantsFull=(c:Client,full:boolean)=>active||full||(fanout&&hostSet.has(c));
    expect(new Set(clients.map(c=>c.id)).size).toBe(PARTICIPANTS+1);
    for(const group of groups){
      const c=group[0]!;
@@ -182,7 +253,22 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
      const before=await metrics("window-"+index+"-before");
      const initial=participants.map(state),wireBefore=clients.map(c=>({...c.wire}));
      const start=performance.now();
-     await sleep(WINDOW_MS);
+     const commands:CommandSample[]=[];
+     let skipped=0,pulses=0;
+     if(active&&full){
+       // At most one outstanding command per participant per pulse, no retries
+       // or catch-up bursts. Simultaneous users are intentional stress traffic.
+       for(let pulse=0;pulse<Math.floor(WINDOW_MS/COMMAND_INTERVAL_MS);pulse++){
+         await sleep(Math.max(0,start+pulse*COMMAND_INTERVAL_MS-performance.now()));
+         if(performance.now()-start>=WINDOW_MS)break;
+         const batch=await Promise.all(participants.map((c,i)=>command(c,i,pulse+index*10)));
+         pulses++;
+         for(const sample of batch){if(sample)commands.push(sample);else skipped++;}
+         // Don't issue a catch-up burst if server service exceeded the interval.
+         pulse=Math.max(pulse,Math.floor((performance.now()-start)/COMMAND_INTERVAL_MS)-1);
+       }
+       await sleep(Math.max(0,start+WINDOW_MS-performance.now()));
+     }else await sleep(WINDOW_MS);
      const after=await metrics("window-"+index+"-after");
      const durationMs=performance.now()-start;
      const final=participants.map(state);
@@ -201,17 +287,17 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
      const playerWire=wire.filter(c=>c.role!=="outsider");
      const fullWire=playerWire.filter(c=>c.full);
      const totalBytes=playerWire.reduce((n,c)=>n+c.bytes,0),seconds=durationMs/1000;
-     const expectedFull=full?PARTICIPANTS:fanout?MATCHES:0;
+     const expectedFull=active||full?PARTICIPANTS:fanout?MATCHES:0;
      expect(fullWire).toHaveLength(expectedFull);
      const window={index,arm:full?"full":"control",fullPlayers:fullWire.length,transitionMs,durationMs,usable,
-       initial,final,quality,histograms,wire,reducerCount:count,reducerPlusQueryMs:totalMs,
+       initial,final,quality,histograms,wire,commands,skipped,pulses,commandSummary:latencySummary(commands),reducerCount:count,reducerPlusQueryMs:totalMs,
        reducerPlusQueryMeanMs:totalMs/count,
        meanHostBytesPerSecond:playerWire.filter(c=>c.role==="host").reduce((n,c)=>n+c.bytes,0)/MATCHES/seconds,
        meanFullPlayerBytesPerSecond:fullWire.length?fullWire.reduce((n,c)=>n+c.bytes,0)/fullWire.length/seconds:null,
        totalPlayerBytesPerSecond:totalBytes/seconds,meanMatchBytesPerSecond:totalBytes/MATCHES/seconds};
      windows.push(window);
      writeFileSync(reportDir+"/crossover.json",JSON.stringify({profile,order,matches:MATCHES,humansPerMatch:HUMANS,botsPerMatch:roster.length,windows},null,2)+"\n");
-     console.log("RUNTIME_SUBSCRIPTION_WINDOW "+JSON.stringify({profile,order,...window,initial:undefined,final:undefined,wire:undefined}));
+     console.log("RUNTIME_SUBSCRIPTION_WINDOW "+JSON.stringify({profile,order,...window,initial:undefined,final:undefined,wire:undefined,commands:undefined}));
    }
    const aggregate=(arm:string)=>{
      const valid=windows.filter(w=>w.arm===arm&&w.usable);
@@ -224,7 +310,8 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
        const values=valid.map(w=>w[field]).filter(v=>typeof v==="number");
        return values.length?values.reduce((n,v)=>n+v,0)/values.length:null;
      };
-     return {windows:valid.length,byReducer,
+     return {windows:valid.length,byReducer,commandSummary:latencySummary(valid.flatMap(w=>w.commands)),
+       skipped:valid.reduce((n,w)=>n+w.skipped,0),pulses:valid.reduce((n,w)=>n+w.pulses,0),
        meanHostBytesPerSecond:average("meanHostBytesPerSecond"),
        meanFullPlayerBytesPerSecond:average("meanFullPlayerBytesPerSecond"),
        totalPlayerBytesPerSecond:average("totalPlayerBytesPerSecond"),
@@ -236,6 +323,15 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
    console.log("RUNTIME_SUBSCRIPTION "+JSON.stringify(result));
    expect(result.full.windows,"full active-cohort windows").toBe(2);
    expect(result.control.windows,"control active-cohort windows").toBe(2);
+   if(active){
+     const accepted=result.full.commandSummary;
+     expect(result.control.commandSummary.attempted,"idle arm must issue zero commands").toBe(0);
+     expect(accepted.acceptedPlayers,"all twenty identities must exercise real commands").toBe(PARTICIPANTS);
+     expect(accepted.accepted).toBeGreaterThanOrEqual(PARTICIPANTS*4);
+     for(const kind of commandKinds)expect(accepted.byKind[kind].accepted,kind).toBeGreaterThan(0);
+     expect(accepted.rejected/accepted.attempted,"provisional rejection budget incl. stale targets").toBeLessThanOrEqual(.2);
+     // Latency and busy cadence are reported, not silently converted to SLA.
+   }
  }finally{
    closing=true;for(const conn of connections)conn.disconnect();globalThis.WebSocket=NativeWS;
  }

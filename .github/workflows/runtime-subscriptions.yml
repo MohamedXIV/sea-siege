@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "Single-subscriber diagnostic or multi-player fanout"
+        description: "Active command workload, single-subscriber diagnostic or multi-player fanout"
         type: choice
-        options: [fanout, single]
-        default: fanout
+        options: [active, fanout, single]
+        default: active
 permissions:
   contents: read
 concurrency:
@@ -68,7 +68,7 @@ jobs:
         env:
           SEA_SIEGE_RUNTIME_REPORT_DIR: ${{ runner.temp }}/sea-siege-runtime-report
           SEA_SIEGE_SUBSCRIPTION_ORDER: ${{ matrix.order }}
-          SEA_SIEGE_SUBSCRIPTION_PROFILE: ${{ inputs.profile || 'fanout' }}
+          SEA_SIEGE_SUBSCRIPTION_PROFILE: ${{ inputs.profile || 'active' }}
         run: |
           set -euo pipefail
           export HOME="$RUNNER_TEMP/runtime-home"
@@ -105,7 +105,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: runtime-subscription-${{ inputs.profile || 'fanout' }}-${{ matrix.order }}
+          name: runtime-subscription-${{ inputs.profile || 'active' }}-${{ matrix.order }}
           path: ${{ runner.temp }}/sea-siege-runtime-report
           retention-days: 14
           if-no-files-found: error
