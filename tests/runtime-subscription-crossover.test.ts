@@ -18,7 +18,7 @@ const control=["SELECT * FROM match","SELECT * FROM my_memberships","SELECT * FR
 const accessor=(q:string)=>q.slice("SELECT * FROM ".length).replace(/_([a-z])/g,(_,c:string)=>c.toUpperCase());
 type Wire={messages:number;bytes:number};
 type Handle=ReturnType<ReturnType<DbConnection["subscriptionBuilder"]>["subscribe"]>;
-type Client={conn:DbConnection;id:string;wire:Wire;extra?:Handle;matchId?:bigint;slot?:number;errors:string[]};
+type Client={conn:DbConnection;id:string;wire:Wire;extra?:Handle;matchId?:bigint;slot?:number;balanceIds?:string[];errors:string[]};
 async function until(predicate:()=>boolean,label:string,timeout=30000){
  const start=performance.now();
  while(!predicate()){if(performance.now()-start>timeout)throw Error("Timeout: "+label);await sleep(25);}
@@ -101,8 +101,13 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
    expect(ledger[0].slot).toBe(c.slot);
    if(full){
      const ships=rows(c,"myShips"),structures=rows(c,"myStructures");
-     for(const name of ["myShips","myStructures","myMaterialBalances"])
+     for(const name of ["myShips","myStructures"])
        expect(rows(c,name).every(row=>row.ownerSlot===c.slot),name).toBe(true);
+     const balances=rows(c,"myMaterialBalances");
+     expect(balances.map(row=>row.kind).sort()).toEqual(["alloy","isotope","oil"]);
+     // Material balances intentionally omit ownerSlot. Verify the distinct
+     // identities observed before start remain stable across re-subscription.
+     expect(balances.map(row=>String(row.id)).sort()).toEqual(c.balanceIds);
      const shipIds=new Set(ships.map(row=>row.id)),structureIds=new Set(structures.map(row=>row.id));
      expect(rows(c,"myShipRefits").every(row=>shipIds.has(row.shipId))).toBe(true);
      expect(rows(c,"myAttackOrders").every(row=>shipIds.has(row.shipId))).toBe(true);
@@ -147,6 +152,15 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
    // Warm all clients with production subscriptions. The outsider retains
    // full subscriptions in both arms; every scoped row must remain absent.
    await Promise.all(clients.map(c=>setFull(c,true)));
+   for(const c of participants){
+     const balances=rows(c,"myMaterialBalances");
+     expect(balances.map(row=>row.kind).sort()).toEqual(["alloy","isotope","oil"]);
+     c.balanceIds=balances.map(row=>String(row.id)).sort();
+     expect(rows(c,"myShips")).toHaveLength(1);
+     expect(rows(c,"myStructures").length).toBeGreaterThan(0);
+     scoped(c,true);
+   }
+   expect(new Set(participants.flatMap(c=>c.balanceIds!)).size).toBe(PARTICIPANTS*3);
    await Promise.all(hosts.map(c=>c.conn.reducers.startMatch({matchId:c.matchId!})));
    for(const c of participants){
      await until(()=>rows(c,"myGeminiShips").length>=8,"initial battlefield");
