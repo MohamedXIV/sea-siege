@@ -63,8 +63,8 @@ it("identity-filtered views do not reveal another faction's ships or slots", () 
   const matchId = [...test.db.match.iter()][0]!.id;
   test.withReducerTx(bob, ctx => moduleExports.joinMatch(ctx, { matchId }));
 
-  const aliceShips = test.runQuery<any>(moduleExports.myShips(test.viewContext(alice)));
-  const bobShips = test.runQuery<any>(moduleExports.myShips(test.viewContext(bob)));
+  const aliceShips = moduleExports.myShips(test.viewContext(alice));
+  const bobShips = moduleExports.myShips(test.viewContext(bob));
   expect(aliceShips).toHaveLength(1);
   expect(bobShips).toHaveLength(1);
   expect(aliceShips[0]?.id).not.toBe(bobShips[0]?.id);
@@ -1066,9 +1066,9 @@ it("indexed faction ship views do not leak matching slots from other matches", (
   expect(bobSeat.slot).toBe(0);
   expect(aliceSeat.factionKey).not.toBe(bobSeat.factionKey);
 
-  const aliceVisible = test.runQuery<any>(moduleExports.myShips(test.viewContext(alice)));
-  const bobVisible = test.runQuery<any>(moduleExports.myShips(test.viewContext(bob)));
-  const eveVisible = test.runQuery<any>(moduleExports.myShips(test.viewContext(eve)));
+  const aliceVisible = moduleExports.myShips(test.viewContext(alice));
+  const bobVisible = moduleExports.myShips(test.viewContext(bob));
+  const eveVisible = moduleExports.myShips(test.viewContext(eve));
   expect(aliceVisible).toHaveLength(1);
   expect(bobVisible).toHaveLength(1);
   expect(eveVisible).toHaveLength(0);
@@ -1126,9 +1126,9 @@ it("server-owned bot seats have independent faction funds without human Identiti
   expect(factions.every(row => row.salvage === 420 && row.totalSalvageGathered === 0n)).toBe(true);
   expect([...test.db.botController.matchId.filter(matchId)].map(row => row.slot).sort((a, b) => a - b)).toEqual([1, 2]);
   expect([...test.db.ship.matchId.filter(matchId)]).toHaveLength(4);
-  expect(test.runQuery(moduleExports.myShips(test.viewContext(alice)))).toHaveLength(1);
-  expect(test.runQuery(moduleExports.myShips(test.viewContext(bob)))).toHaveLength(1);
-  expect(test.runQuery(moduleExports.myShips(test.viewContext(eve)))).toHaveLength(0);
+  expect(moduleExports.myShips(test.viewContext(alice))).toHaveLength(1);
+  expect(moduleExports.myShips(test.viewContext(bob))).toHaveLength(1);
+  expect(moduleExports.myShips(test.viewContext(eve))).toHaveLength(0);
   expect(test.runQuery(moduleExports.myFactionStates(test.viewContext(alice)))).toHaveLength(1);
   expect(test.runQuery(moduleExports.myFactionStates(test.viewContext(bob)))).toHaveLength(1);
   expect(test.runQuery(moduleExports.myFactionStates(test.viewContext(eve)))).toHaveLength(0);
@@ -1506,7 +1506,7 @@ it("Quick Play backend contract: one human and one independent server bot can st
   expect([...test.db.economySchedule.matchId.filter(matchId)]).toHaveLength(1);
 
   // The bot is a server faction, not a second human Identity with private access.
-  const ownedShips = test.runQuery<any>(moduleExports.myShips(test.viewContext(host)));
+  const ownedShips = moduleExports.myShips(test.viewContext(host));
   expect(ownedShips.every((ship: { ownerSlot: number }) => ship.ownerSlot === 0)).toBe(true);
 });
 
@@ -2379,4 +2379,42 @@ it("Normal bot one-shot wakes at 1s then 3s, rejecting early or consumed schedul
   expect(third.scheduledAt.tag).toBe("Time");
   if(third.scheduledAt.tag!=="Time")throw Error("Expected one-shot");
   expect(third.scheduledAt.value.microsSinceUnixEpoch).toBe(start+5_000_000n);
+});
+
+it("finished own-world views close without deleting history and a fresh lobby remains usable",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const alice=auth("retention-host",991n),bob=auth("retention-guest",992n),eve=auth("retention-outsider",993n);
+  test.withReducerTx(alice,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const oldId=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(bob,ctx=>moduleExports.joinMatch(ctx,{matchId:oldId}));
+  const oldShip=[...test.db.ship.matchId.filter(oldId)].find(s=>s.ownerSlot===0)!;
+  const ownViews=(who:typeof alice)=>[
+    moduleExports.myShips(test.viewContext(who)),
+    moduleExports.myStructures(test.viewContext(who)),
+    moduleExports.myMaterialBalances(test.viewContext(who)),
+  ];
+  expect(ownViews(alice).map(rows=>rows.length)).toEqual([1,7,3]);
+  test.withReducerTx(alice,ctx=>moduleExports.startMatch(ctx,{matchId:oldId}));
+  expect(ownViews(alice).map(rows=>rows.length)).toEqual([1,7,3]);
+  test.clock.advance(TimeDuration.fromMillis(720_000));
+  const deadline=[...test.db.matchDeadline.matchId.filter(oldId)][0]!;
+  test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.finishMatchAtDeadline(ctx,{arg:deadline}));
+  expect(ownViews(alice).map(rows=>rows.length)).toEqual([0,0,0]);
+  expect(ownViews(bob).map(rows=>rows.length)).toEqual([0,0,0]);
+  expect(test.db.ship.id.find(oldShip.id)).toBeDefined();
+  expect([...test.db.structure.matchId.filter(oldId)]).toHaveLength(14);
+  expect([...test.db.materialBalance.matchId.filter(oldId)]).toHaveLength(6);
+  const standings=moduleExports.myCompletedStandings(test.viewContext(alice));
+  expect(standings).toHaveLength(2);
+  expect(moduleExports.myCompletedStandings(test.viewContext(eve))).toHaveLength(0);
+  expect(test.runQuery(moduleExports.myMemberships(test.viewContext(alice)))).toHaveLength(1);
+  expect(test.runQuery(moduleExports.myFactionStates(test.viewContext(alice)))).toHaveLength(1);
+  test.withReducerTx(alice,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const nextId=[...test.db.match.iter()].find(row=>row.id!==oldId)!.id;
+  const next=ownViews(alice);
+  expect(next.map(rows=>rows.length)).toEqual([1,7,3]);
+  expect(next.every(rows=>rows.every(row=>row.matchId===nextId))).toBe(true);
+  expect(ownViews(eve).map(rows=>rows.length)).toEqual([0,0,0]);
+  expect(moduleExports.myCompletedStandings(test.viewContext(alice))).toEqual(standings);
+  expect(test.runQuery(moduleExports.myMemberships(test.viewContext(alice)))).toHaveLength(2);
 });

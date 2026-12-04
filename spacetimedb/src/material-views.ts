@@ -49,8 +49,10 @@ export const myMaterialBalances = spacetimedb.view(
   { name: "my_material_balances", public: true },
   t.array(ownedBalance),
   ctx => Array.from(ctx.db.matchMember.identity.filter(ctx.sender)).flatMap(member => {
-    const faction = Array.from(ctx.db.factionState.matchId.filter(member.matchId))
-      .find(row => row.slot === member.slot && row.controller === "human");
+    const match=ctx.db.match.id.find(member.matchId);
+    if(match?.phase!=="lobby"&&match?.phase!=="active")return [];
+    const faction = Array.from(ctx.db.factionState.factionKey.filter(member.factionKey))
+      .find(row => row.matchId===member.matchId&&row.slot === member.slot && row.controller === "human");
     if (!faction) return [];
     return Array.from(ctx.db.materialBalance.matchId.filter(member.matchId))
       .filter(row => row.ownerSlot === member.slot)

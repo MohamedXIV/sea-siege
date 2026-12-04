@@ -329,10 +329,14 @@ export const issueShipOrder = spacetimedb.reducer(
 export const myShips = spacetimedb.view(
   { name: "my_ships", public: true },
   t.array(ship.rowType),
-  (ctx) => ctx.from.matchMember
-    .where(member => member.identity.eq(ctx.sender))
-    .rightSemijoin(ctx.from.ship, (member, vessel) =>
-      member.factionKey.eq(vessel.factionKey)),
+  (ctx) => Array.from(ctx.db.matchMember.identity.filter(ctx.sender)).flatMap(member => {
+    const match=ctx.db.match.id.find(member.matchId);
+    if(match?.phase!=="lobby"&&match?.phase!=="active")return [];
+    // Preserve the indexed ownership lookup, including across historical
+    // memberships. Do not scan all ships in a match or the whole database.
+    return Array.from(ctx.db.ship.factionKey.filter(member.factionKey))
+      .filter(vessel=>vessel.matchId===member.matchId&&vessel.ownerSlot===member.slot);
+  }),
 );
 
 export const myMemberships = spacetimedb.view(

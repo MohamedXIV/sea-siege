@@ -197,8 +197,11 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
         expect(durationMs).toBeGreaterThan(0);
         expect(durationMs).toBeLessThanOrEqual(MATCH_RULES.durationMs+60000);
         if(row.victoryReason==="time_limit")expect(durationMs).toBeGreaterThanOrEqual(MATCH_RULES.durationMs);
-        for(const name of ["myGeminiShips","myGeminiStructures","myGeminiWorldChunks","myBattleProjectiles"])
+        for(const name of ["myGeminiShips","myGeminiStructures","myGeminiWorldChunks","myBattleProjectiles",
+          "myShips","myStructures","myMaterialBalances","myAttackOrders"])
           expect(rows(m.client,name),name).toHaveLength(0);
+        expect(rows(m.client,"myMemberships")).toHaveLength(1);
+        expect(rows(m.client,"myFactionStates")).toHaveLength(1);
         return {id:String(m.id),durationMs,winnerSlot:row.winnerSlot,reason:row.victoryReason,
           standings:standings.map(s=>({slot:s.slot,eliminated:s.eliminated,score5:String(s.score5)}))};
       });
