@@ -121,8 +121,19 @@ function hullIntersectsFootprint(
   return dx * dx + dy * dy < hull.radius * hull.radius;
 }
 
-/** Returns a specific authoritative rejection reason, or null on success. */
-export function validateStructurePlacement(req: BuildRequest): string | null {
+/** Reusable validator for an unchanged authoritative snapshot.
+ * Never reuse across mutations. Human and bot dispatch still create a fresh
+ * validator on commit, so preview caching cannot bypass placement rules.
+ */
+export function prepareStructurePlacement(snapshot: Omit<BuildRequest,'kind'|'gridX'|'gridY'>) {
+  const size = snapshot.mapCells;
+  let prepared: {
+    occupied: ReturnType<typeof occupancyIndex>;
+    connected: Set<number>;
+    deposits: Set<number>;
+  } | undefined;
+  return (kind: StructureKind, gridX: number, gridY: number): string | null => {
+    const req: BuildRequest = { ...snapshot, kind, gridX, gridY };
   const def = structureDefinition(req.kind);
   if (!def || req.kind === 'command_core') return 'Cannot manually construct Command Core or unknown kind';
   const { gridX: x, gridY: y, mapCells: size } = req;
@@ -130,9 +141,12 @@ export function validateStructurePlacement(req: BuildRequest): string | null {
       req.terrain.length !== size * size || x < 1 || y < 1 ||
       x + def.width >= size || y + def.height >= size) return 'Invalid construction footprint';
   if (!Number.isInteger(req.salvage) || req.salvage < def.cost) return 'Insufficient salvage';
-  const occupied = occupancyIndex(size, req.structures);
-  const connected = connectedSurfaceCells(size, req.structures, req.ownerSlot);
-  const deposits = new Set(req.deposits.map(d => key(d.x, d.y, size)));
+  prepared ??= {
+    occupied: occupancyIndex(size, req.structures),
+    connected: connectedSurfaceCells(size, req.structures, req.ownerSlot),
+    deposits: new Set(req.deposits.map(d => key(d.x, d.y, size))),
+  };
+  const {occupied, connected, deposits} = prepared;
   let adjacent = false;
   let openWater = false;
   for (let dy = 0; dy < def.height; dy++) for (let dx = 0; dx < def.width; dx++) {
@@ -171,6 +185,12 @@ export function validateStructurePlacement(req: BuildRequest): string | null {
     if (!openWater) return 'Shipyard requires adjacent open water';
   }
   return null;
+  };
+}
+
+/** Returns a specific authoritative rejection reason, or null on success. */
+export function validateStructurePlacement(req: BuildRequest): string | null {
+  return prepareStructurePlacement(req)(req.kind,req.gridX,req.gridY);
 }
 
 export function initialStructures(slot: number, gridX: number, gridY: number):

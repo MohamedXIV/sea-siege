@@ -6,7 +6,8 @@ import { detectOpenBattlefieldEnemies } from "./sim/bot-perception.ts";
 import { matchStillActive } from "./sim/match-outcome.ts";
 import { decodeTerrainChunks } from "./sim/navigation.ts";
 import { isNavigationCellBlocked } from "./sim/collision.ts";
-import { validateStructurePlacement, type StructureKind } from "./sim/construction.ts";
+import { prepareStructurePlacement, CONSTRUCTION_RULES, type StructureKind } from "./sim/construction.ts";
+import { createPlacementStrategy, STRATEGY_RULES } from "./sim/bot-strategy.ts";
 import { ECONOMY_RULES, type ShipKind } from "./sim/economy.ts";
 import { COMBAT_RULES, terrainLineOfSight, weaponDefinition } from "./sim/combat.ts";
 import { angularDifference, desiredBearing } from "./sim/turret-aim.ts";
@@ -48,17 +49,21 @@ export const advanceBots = spacetimedb.reducer(
       ctx.db.botSchedule.scheduledId.delete(timer.scheduledId);
       return;
     }
-    const world = ctx.db.worldConfig.matchId.find(match.id);
-    if (!world) throw new Error("Missing authoritative world for bots");
-    const terrain = decodeTerrainChunks(
-      world.mapCells, Array.from(ctx.db.worldChunk.matchId.filter(match.id)),
-    );
     const bots = Array.from(ctx.db.botController.matchId.filter(match.id))
       .sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     if (!bots.length) {
       ctx.db.botSchedule.scheduledId.delete(timer.scheduledId);
       return;
     }
+
+    // Easy/normal-only matches have idle 1Hz invocations. Avoid terrain
+    // decoding and observation work entirely when no decision is due.
+    if (!bots.some(bot=>bot.nextDecisionUs<=nowUs)) return;
+    const world = ctx.db.worldConfig.matchId.find(match.id);
+    if (!world) throw new Error("Missing authoritative world for bots");
+    const terrain = decodeTerrainChunks(
+      world.mapCells, Array.from(ctx.db.worldChunk.matchId.filter(match.id)),
+    );
 
     const startMotion = () => {
       if (Array.from(ctx.db.motionSchedule.matchId.filter(match.id)).length) return;
@@ -108,22 +113,24 @@ export const advanceBots = spacetimedb.reducer(
       const difficulty = bot.difficulty as BotDifficulty;
       const difficultyRule = BOT_RULES.difficulties[difficulty];
       if (!difficultyRule) throw new Error("Persisted invalid bot difficulty");
-      const ownShips = Array.from(ctx.db.ship.matchId.filter(match.id))
+      const allShips = Array.from(ctx.db.ship.matchId.filter(match.id));
+      const allStructures = currentShapes();
+      const ownShips = allShips
         .filter(row => row.ownerSlot === bot.slot && row.hp > 0)
         .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-      const ownStructures = currentShapes()
+      const ownStructures = allStructures
         .filter(row => row.ownerSlot === bot.slot && row.hp > 0)
         .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
       // The battlefield is OPEN by design: player and Bot know the same
       // live positions of enemies and public resource deposits. No private
       // wallets, orders or hidden opponent state enter the policy.
       const enemyContacts = [
-        ...Array.from(ctx.db.ship.matchId.filter(match.id)).map(row => ({
-          id: row.id, faction: row.ownerSlot, entityType: "ship" as const,
+        ...allShips.map(row => ({
+          id: row.id, faction: row.ownerSlot, entityType: "ship" as const, kind:row.kind,
           position: { x: row.x, y: row.y }, alive: row.hp > 0,
         })),
-        ...currentShapes().map(row => ({
-          id: row.id, faction: row.ownerSlot, entityType: "structure" as const,
+        ...allStructures.map(row => ({
+          id: row.id, faction: row.ownerSlot, entityType: "structure" as const, kind:row.kind,
           position: {
             x: row.gridX + row.width / 2, y: row.gridY + row.height / 2,
           }, alive: row.hp > 0 && row.complete,
@@ -179,21 +186,40 @@ export const advanceBots = spacetimedb.reducer(
       const legalBuildCandidates: BotObservation["legalBuildCandidates"][number][] = [];
       // Refresh once per due bot (earlier bots may have built already).
       // Dispatch still checks the latest rows before committing a build.
-      const buildShapes = currentShapes().map(row => ({ ...row, kind: row.kind as StructureKind }));
-      const buildHulls = currentHulls();
+      const buildShapes = allStructures.map(row => ({ ...row, kind: row.kind as StructureKind }));
+      const buildHulls = allShips.map(v=>({x:v.x,y:v.y,radius:v.radiusCells}));
+      const validatePlacement = prepareStructurePlacement({
+        ownerSlot:bot.slot,salvage:faction.salvage,mapCells:world.mapCells,
+        terrain,structures:buildShapes,deposits:buildDeposits,hulls:buildHulls,
+      });
+      const ownObservedStructures = ownStructures.map(row => ({
+        id:row.id,kind:row.kind,
+        position:{x:row.gridX+row.width/2,y:row.gridY+row.height/2},
+        complete:row.complete,connected:row.connected,
+        queueLength:row.kind==="shipyard"?Array.from(ctx.db.productionOrder.yardId.filter(row.id)).length:0,
+      }));
+      const placement = createPlacementStrategy(ownObservedStructures,visibleEnemies,[...knownDeposits,...knownMaterials]);
       const elapsed = nowUs - match.startedAtUs;
       const placementEpoch = (elapsed > BOT_RULES.strategicTickUs
         ? elapsed - BOT_RULES.strategicTickUs : 0n) / difficultyRule.intervalUs;
       for (const kind of ["shipyard","salvage_rig","workshop","cannon","platform"] as const) {
-        const origins = orderedBuildOrigins(ownStructures, world.mapCells, kind !== "platform");
-        const candidates = boundedBuildOrigins(origins, placementEpoch, BOT_RULES.maxPlacementChecksPerKind);
+        if (faction.salvage<CONSTRUCTION_RULES.definitions[kind].cost) continue;
+        if ((kind==="shipyard" || kind==="salvage_rig" || kind==="workshop") &&
+            ownStructures.some(row=>row.kind===kind)) continue;
+        if (kind==="cannon" && ownObservedStructures.filter(row=>row.kind==="cannon" &&
+            (!row.complete||row.connected)).length>=STRATEGY_RULES.defenseCaps[difficulty]) continue;
+        let origins = orderedBuildOrigins(ownStructures, world.mapCells, kind !== "platform");
+        if (kind==="cannon" && placement) origins=origins.filter(placement.usefulCannon);
+        const ranked=placement ? [...origins].sort((a,b)=>placement.score(kind,b)-placement.score(kind,a) ||
+          a.y-b.y || a.x-b.x) : origins;
+        // Prioritize high-utility locations without starving the remaining
+        // frontier. The combined validation budget remains unchanged.
+        const preferred=ranked.slice(0,STRATEGY_RULES.preferredPlacementChecks);
+        const candidates=preferred.concat(boundedBuildOrigins(ranked.slice(preferred.length),
+          placementEpoch,BOT_RULES.maxPlacementChecksPerKind-preferred.length));
         for (const point of candidates) {
-          if (validateStructurePlacement({
-            kind, ownerSlot: bot.slot, gridX: point.x, gridY: point.y,
-            salvage: faction.salvage, mapCells: world.mapCells, terrain,
-            structures: buildShapes, deposits: buildDeposits, hulls: buildHulls,
-          }) === null)
-            legalBuildCandidates.push({ kind, gridX: point.x, gridY: point.y });
+          if (validatePlacement(kind,point.x,point.y)===null)
+            legalBuildCandidates.push({kind,gridX:point.x,gridY:point.y});
         }
       }
       const frontiers = new Map<string, { x: number; y: number }>();
@@ -236,12 +262,7 @@ export const advanceBots = spacetimedb.reducer(
             return node ? node.kind as AdvancedResourceKind : undefined;
           })(),
         })),
-        structures: ownStructures.map(row => ({
-          id: row.id, kind: row.kind,
-          position: { x: row.gridX + row.width / 2, y: row.gridY + row.height / 2 },
-          complete: row.complete, connected: row.connected,
-          queueLength: Array.from(ctx.db.productionOrder.yardId.filter(row.id)).length,
-        })),
+        structures: ownObservedStructures,
         visibleEnemies, knownDeposits, knownMaterials,
         wallet: currentWallet, legalRefits, legalBuildCandidates,
         explorationFrontiers: [...frontiers.values()].sort((a,b) => a.y - b.y || a.x - b.x),

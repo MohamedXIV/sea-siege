@@ -5,7 +5,7 @@ import type { VisibleEnemy, Position } from './bot-policy.ts';
 
 export type Sensor = Readonly<{ id: bigint; position: Position; radius: number }>;
 export type EnemyContact = Readonly<{ id: bigint; faction: number;
-  entityType: 'ship' | 'structure'; position: Position; alive: boolean }>;
+  entityType: 'ship' | 'structure'; position: Position; alive: boolean; kind?: string }>;
 
 /**
  * Inputs must come from authoritative server tables, never client reports.
@@ -68,5 +68,6 @@ export function detectOpenBattlefieldEnemies(
     .map(contact => ({
       id: contact.id, entityType: contact.entityType,
       position: contact.position, observedAtUs: nowUs,
+      ...(contact.kind === undefined ? {} : {kind:contact.kind}),
     }));
 }
