@@ -1,8 +1,10 @@
 # Sea Siege — Implementation Status
 
+> **4 December 2026 draft evidence:** ba6bd86 Gameplay (227 unit / 79 DB), both subscription crossovers, Standalone smoke/1/5/10/20 passed; real retention canary 96+43 runtime rows removed, 4 standings retained. Full profile still pending at inspection. Admission guardrails candidate added; exact-head verification required. See [budget](./MAINCloud_LAUNCH_BUDGET.md), [retention](./MATCH_DATA_RETENTION.md). No cloud publish or public release.
+
 > **Online services reference · 4 December 2026:** [Nakama-inspired online services](./NAKAMA_ONLINE_SERVICES.md). Study upstream contracts/tests and adapt to SpacetimeDB; no second backend or broad feature implementation now. Current #12 remains the focus; #14 is the next lobby lifecycle integration point.
 
-> **Owner decision · 4 December 2026:** [Launch capacity and deferred offline mode](./LAUNCH_CAPACITY_AND_OFFLINE.md). Initial public release targets at most four total factions (humans + bots); retain eight-seat engine capability and tests. Offline versus AI is deferred; continue current online backend work without a second development track. Documentation only; launch cap not yet enforced.
+> **Owner decision · 4 December 2026:** [Launch capacity and deferred offline mode](./LAUNCH_CAPACITY_AND_OFFLINE.md). Initial public release targets at most four total factions (humans + bots); retain eight-seat engine capability and tests. Offline versus AI is deferred; continue current online backend work without a second development track. Draft ba6bd86 enforces launch cap; real release/retention canary passed (47428737921 smoke), no merge or production publish.
 
 > **4 December 2026 — Current handoff:** [UI/UX round 1 closeout](./UI_UX_ROUND_1_CLOSEOUT.md). Owner has frozen discretionary UI/UX work and returned focus to gameplay (#12). The approved playground passed 351/351 tests at its exact head; the production UX rewrite is still an unverified draft stack, not merged. Follow the closeout for merge gates, deferred work and gameplay baseline. The sections below retain their historical dates and are not current release status.
 

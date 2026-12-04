@@ -454,6 +454,17 @@ export const retentionSchedule = table(
   },
 );
 
+/** Private accepted-transition counters. Stable keys, one row per host plus
+ * global hourly/daily counters. Never a client-writeable budget meter. */
+export const admissionWindow = table(
+  { name: "admission_window" },
+  {
+    key: t.string().primaryKey(),
+    windowStartUs: t.i64(),
+    accepted: t.u32(),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -461,6 +472,6 @@ const spacetimedb = schema({
   structure, constructionSchedule,
   harvestOrder, productionOrder, economySchedule, projectile, combatImpact, combatSchedule, turretAim,
   attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
-  retentionProgress, retentionSchedule,
+  retentionProgress, retentionSchedule, admissionWindow,
 });
 export default spacetimedb;

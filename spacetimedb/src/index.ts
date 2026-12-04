@@ -7,6 +7,7 @@ import spacetimedb, {
 import { deadlineMicroseconds } from "./sim/match-outcome.ts";
 import { MATCH_CAPACITY, validMatchCapacity } from "./sim/capacity-policy.ts";
 import { createEngineMatch } from "./match-creation.ts";
+import { admitLobbyCreation, admitMatchStart } from "./match-admission.ts";
 import { renewLobbyExpiry, requireLobbyWithinDeadline, disarmLobbyExpiry } from "./lobby-lifecycle.ts";
 import { factionKey, mayControlFaction } from "./sim/faction-ownership.ts";
 import { matchStillActive } from "./sim/match-outcome.ts";
@@ -47,6 +48,7 @@ export const createMatch = spacetimedb.reducer(
   { maxSlots: t.u32() },
   (ctx, { maxSlots }) => {
     if (!validMatchCapacity(maxSlots)) throw new SenderError(`Matches support ${MATCH_CAPACITY.minSlots}–${MATCH_CAPACITY.publicMaxSlots} total factions`);
+    admitLobbyCreation(ctx);
     createEngineMatch(ctx, maxSlots);
   },
 );
@@ -128,6 +130,7 @@ export const startMatch = spacetimedb.reducer(
     const occupiedFactions = Array.from(ctx.db.factionState.matchId.filter(matchId));
     if (occupiedFactions.length < 2) throw new SenderError("Need at least two actual members");
     requireLobbyWithinDeadline(ctx, matchId);
+    admitMatchStart(ctx);
     disarmLobbyExpiry(ctx, matchId);
     const startUs = ctx.timestamp.microsSinceUnixEpoch;
     ctx.db.match.id.update({ ...lobby, phase: "active", startedAtUs: startUs });

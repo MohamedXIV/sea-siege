@@ -32,6 +32,11 @@ export async function publishIsolatedVariant(variant: "eight-seat" | "retention-
     symlinkSync(join(root,"node_modules"),join(temp,"node_modules"),"junction");
     if(variant==="eight-seat") {
       replace("src/sim/capacity-policy.ts","publicMaxSlots: 4,","publicMaxSlots: 8,");
+      // Existing 10/20 stress profiles measure overload, not admission.
+      replace("src/sim/admission-policy.ts","maxActiveMatches: 5,","maxActiveMatches: 32,");
+      replace("src/sim/admission-policy.ts","maxOpenLobbies: 20,","maxOpenLobbies: 64,");
+      replace("src/sim/admission-policy.ts","maxCreatesPerUtcHour: 30,","maxCreatesPerUtcHour: 128,");
+      replace("src/sim/admission-policy.ts","maxStartsPerUtcDay: 20,","maxStartsPerUtcDay: 128,");
     } else {
       replace("src/sim/retention-policy.ts","diagnosticGraceMs: 24 * 60 * 60 * 1000,","diagnosticGraceMs: 8000,");
       replace("src/sim/match-outcome.ts","durationMs: 12 * 60 * 1000,","durationMs: 10000,");
