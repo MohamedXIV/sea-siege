@@ -2,6 +2,8 @@ import { expect,it } from "vitest";
 import { readFileSync,writeFileSync } from "node:fs";
 import { DbConnection } from "../src/module_bindings";
 import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
+import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
+import { MATCH_RULES } from "../spacetimedb/src/sim/match-outcome.ts";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
 const host="http://127.0.0.1:33017";
@@ -9,11 +11,13 @@ const database="sea-siege-runtime-ci";
 const reportDir=process.env.SEA_SIEGE_RUNTIME_REPORT_DIR;
 const profile=process.env.SEA_SIEGE_RUNTIME_PROFILE??"smoke";
 const mixed=["hard","normal","easy","hard","normal","easy","hard"];
+const full=profile==="5-full";
 const rosters=profile==="smoke"?[["easy"],["normal"],mixed]:
+  full?Array.from({length:5},()=>mixed):
   ["1","5","10","20"].includes(profile)?Array.from({length:Number(profile)},()=>mixed):
   (()=>{throw Error("Unsupported runtime profile "+profile)})();
 const clientCount=rosters.length+1;
-const warmupMs=profile==="smoke"?0:30000;
+const warmupMs=profile==="smoke"||full?0:30000;
 const measureMs=60000;
 const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 async function until(predicate:()=>boolean,label:string,ms=15000){
@@ -117,6 +121,8 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       botStructures:structures.filter(row=>row.ownerSlot!==0).length,
       completeBotStructures:structures.filter(row=>row.ownerSlot!==0&&row.complete).length,
       botPositions:ships.filter(row=>row.ownerSlot!==0).map(row=>[row.id.toString(),row.x,row.y]),
+      hostEliminated:rows(client,"myFactionStates")[0]?.eliminated??null,
+      hostCoreHp:structures.find(row=>row.ownerSlot===0&&row.kind==="command_core")?.hp??null,
       gathered:rows(client,"myFactionStates").map(row=>String(row.totalSalvageGathered))};
   };
   const snapshotCounters=(client:Client)=>JSON.parse(JSON.stringify({wire:client.wire,counts:client.counts}));
@@ -152,6 +158,64 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       scopedIsolation(m.client,m.id);
     }
     scopedIsolation(outsider);
+    if(full){
+      const begun=performance.now();
+      let previous=await metrics("full-start");
+      let previousAt=performance.now();
+      const windows:unknown[]=[];
+      const isFinished=()=>matches.every(m=>rows(m.client,"match").find(row=>row.id===m.id)?.phase==="finished"
+        &&rows(m.client,"myCompletedStandings").length===m.slots);
+      // Real deadlines, not shortened match settings or a fake clock.
+      const deadline=begun+MATCH_RULES.durationMs+60000;
+      while(!isFinished()&&performance.now()<deadline){
+        await sleep(10000);
+        for(const m of matches)scopedIsolation(m.client,m.id);
+        scopedIsolation(outsider);
+        for(const client of clients)expect(client.errors).toEqual([]);
+        if(performance.now()-previousAt>=30000||isFinished()){
+          const next=await metrics("full-window-"+windows.length);
+          const now=performance.now();
+          const window={elapsedMs:Math.round(now-begun),durationMs:Math.round(now-previousAt),
+            active:matches.filter(m=>sample(m.client,m.id).phase==="active").length,
+            histograms:summarizeRuntimeHistograms(previous,next),
+            matches:matches.map(m=>({id:String(m.id),...sample(m.client,m.id)}))};
+          windows.push(window);
+          writeFileSync(reportDir+"/full-progress.json",JSON.stringify(windows,null,2)+"\n");
+          console.log("RUNTIME_FULL_WINDOW "+JSON.stringify({elapsedMs:window.elapsedMs,active:window.active,
+            histograms:window.histograms}));
+          previous=next;previousAt=now;
+        }
+      }
+      expect(isFinished(),"all five real matches must finish and publish standings").toBe(true);
+      const finished=matches.map(m=>{
+        const row=rows(m.client,"match").find(row=>row.id===m.id)!;
+        const standings=rows(m.client,"myCompletedStandings");
+        expect(standings.map(s=>s.slot).sort((a,b)=>a-b)).toEqual(Array.from({length:m.slots},(_,i)=>i));
+        expect(standings.filter(s=>s.controller==="human")).toHaveLength(1);
+        expect(["domination","mutual_destruction","time_limit"]).toContain(row.victoryReason);
+        const durationMs=Number(row.endedAtUs-row.startedAtUs)/1000;
+        expect(durationMs).toBeGreaterThan(0);
+        expect(durationMs).toBeLessThanOrEqual(MATCH_RULES.durationMs+60000);
+        if(row.victoryReason==="time_limit")expect(durationMs).toBeGreaterThanOrEqual(MATCH_RULES.durationMs);
+        for(const name of ["myGeminiShips","myGeminiStructures","myGeminiWorldChunks","myBattleProjectiles"])
+          expect(rows(m.client,name),name).toHaveLength(0);
+        return {id:String(m.id),durationMs,winnerSlot:row.winnerSlot,reason:row.victoryReason,
+          standings:standings.map(s=>({slot:s.slot,eliminated:s.eliminated,score5:String(s.score5)}))};
+      });
+      // All matches finished in a fresh database. A short grace window lets
+      // already dispatched work drain; no periodic invocation may remain.
+      await sleep(2000);
+      const quietBefore=await metrics("quiet-before");
+      await sleep(5000);
+      const quietAfter=await metrics("quiet-after");
+      const quiet=summarizeRuntimeHistograms(quietBefore,quietAfter)
+        .filter(h=>h.family==="spacetime_scheduled_function_delay_seconds");
+      const result={profile,finished,quiet,windows,connections:clients.map(c=>({wire:c.wire,counts:c.counts}))};
+      writeFileSync(reportDir+"/full-report.json",JSON.stringify(result,null,2)+"\n");
+      console.log("RUNTIME_FULL "+JSON.stringify({profile,finished,quiet}));
+      expect(quiet,"no scheduled work after all matches finish").toEqual([]);
+      return;
+    }
     // All matches have started. Separate lobby/start burst from the measured window.
     if(warmupMs)await sleep(warmupMs);
     const before=await metrics("before");
@@ -178,9 +242,11 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
       const connection=delta(m.client,starts[index]);
       return {id:String(m.id),phase:last.phase,ships:last.ships,structures:last.structures,
         completeBotStructures:last.completeBotStructures,gatheredDelta,
+        initialHostEliminated:initial[index]!.hostEliminated,hostEliminated:last.hostEliminated,hostCoreHp:last.hostCoreHp,
         shipUpdates:connection.counts.myGeminiShips!.update,receivedBytes:connection.wire.payloadBytes};
     });
-    const report={profile,warmupMs,durationMs:elapsedMs,startCompletionMs,concurrentMatches:matches.length,
+    const quality=profile==="smoke"?null:assessBusyLoad(histograms,matches.length,elapsedMs);
+    const report={profile,warmupMs,durationMs:elapsedMs,startCompletionMs,concurrentMatches:matches.length,quality,
       clients:clients.length,botSeats:rosters.reduce((n,r)=>n+r.length,0),
       compression:"gzip",observations,progression,histograms,connections:clients.map((c,index)=>({
         role:index===matches.length?"outsider":matches[index]!.difficulty,
@@ -190,19 +256,30 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     // Compact evidence in job logs; detailed per-match samples in artifact.
     console.log("RUNTIME_LOAD "+JSON.stringify({profile,warmupMs,durationMs:elapsedMs,startCompletionMs,
       concurrentMatches:report.concurrentMatches,clients:report.clients,botSeats:report.botSeats,
-      progression,histograms,connections:report.connections.map(c=>({role:c.role,wire:c.wire,
+      progression,histograms,quality,connections:report.connections.map(c=>({role:c.role,wire:c.wire,
         connectMs:c.connectMs,subscriptionMs:c.subscriptionMs}))}));
     // Fail visibly after writing report, rather than hiding overloaded results.
     expect(histograms.some(h=>h.family==="spacetime_scheduled_function_delay_seconds"&&h.count>0)).toBe(true);
     for(const row of progression){
       expect(row.phase,row.id).toBe("active");
       expect(row.completeBotStructures,row.id).toBeGreaterThan((rosters[matches.findIndex(m=>String(m.id)===row.id)]!.length)*7);
-      expect(row.gatheredDelta,row.id).toBeGreaterThanOrEqual(180);
+      // Eliminated idle hosts legitimately stop gathering. A surviving host
+      // must still progress; don't use its economy as the sole cadence metric.
+      expect(typeof row.hostEliminated,row.id).toBe("boolean");
+      if(row.hostEliminated===false)expect(row.gatheredDelta,row.id).toBeGreaterThanOrEqual(180);
+      else expect(row.hostCoreHp,row.id).toBeNull();
       expect(row.shipUpdates,row.id).toBeGreaterThan(0);
       expect(row.receivedBytes,row.id).toBeGreaterThan(0);
+    }
+    // One and five matches are the provisional busy-load acceptance targets.
+    // 10/20 are exploratory stress points: retain classification and emit
+    // explicit warnings rather than interpreting a completed test as capacity.
+    if(quality&&quality.status==="degraded"){
+      console.warn("RUNTIME_LOAD_DEGRADED "+JSON.stringify(quality.issues));
+      if(profile==="1"||profile==="5")expect(quality.issues).toEqual([]);
     }
   }finally{
     closing=true;for(const conn of conns)conn.disconnect();
     globalThis.WebSocket=NativeWS;
   }
-},240000);
+},full?900000:240000);
