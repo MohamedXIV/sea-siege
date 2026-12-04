@@ -7,6 +7,7 @@ import { MATCH_RULES } from "../spacetimedb/src/sim/match-outcome.ts";
 import { LOBBY_RULES } from "../spacetimedb/src/sim/lobby-policy.ts";
 import { ADMISSION_RULES } from "../spacetimedb/src/sim/admission-policy.ts";
 import { MATCH_CAPACITY } from "../spacetimedb/src/sim/capacity-policy.ts";
+import { PROFILE_ABUSE_LIMITS } from "../spacetimedb/src/sim/profile-policy.ts";
 import { eightSeatDatabase, retentionCanaryDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
@@ -540,6 +541,17 @@ it.skipIf(!reportDir||profile!=="smoke")("real player identity/profile contract"
   }
   const mine=(c:DbConnection)=>Array.from(c.db.myPlayerAccount.iter());
   const ownerSql=(q:string)=>canarySql(q,"sea-siege-runtime-ci");
+  const windowAccepted=(key:string)=>{
+    const rows=ownerSql(`SELECT accepted FROM admission_window WHERE key = '${key}'`)[0]??[];
+    return rows.length?Number((rows[0] as [number|string])[0]):null;
+  };
+  const expectProcedureReject=async(call:Promise<unknown>,expected:string)=>{
+    let caught:unknown;
+    try{await call;}catch(err){caught=err;}
+    expect(caught,"expected procedure rejection containing "+expected).toBeDefined();
+    const message=caught instanceof Error?caught.message:String(caught);
+    expect(message).toContain(expected);
+  };
   try{
     // The preceding admission smoke intentionally leaves release DB paused.
     ownerSql("UPDATE admission_control SET paused = false WHERE id = 0");
@@ -552,18 +564,56 @@ it.skipIf(!reportDir||profile!=="smoke")("real player identity/profile contract"
     expect(mine(bob.conn)).toEqual([]);
     await bob.conn.reducers.registerPlayerProfile({handle:"fleet_two"});
     await until(()=>mine(bob.conn).length===1,"second profile");
-    expect(mine(bob.conn)[0]?.accountId).not.toBe(mine(alice.conn)[0]?.accountId);
+    const aliceId=mine(alice.conn)[0]!.accountId, bobId=mine(bob.conn)[0]!.accountId;
+    expect(bobId).not.toBe(aliceId);
+    expect(windowAccepted("global:profile_register:hour")).toBe(2);
+    expect(windowAccepted("global:profile_register:day")).toBe(2);
     expect(await bob.conn.procedures.lookupPlayerProfile({handle:"Fleet_One"})).toEqual([
-      {accountId:mine(alice.conn)[0]!.accountId,handle:"fleet_one"}
+      {accountId:aliceId,handle:"fleet_one"}
     ]);
-    expect(await guest.conn.procedures.lookupPlayerProfile({handle:"fleet_one"})).toEqual([]);
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(1);
+    expect(windowAccepted(`account:profile_lookup:${bobId}`)).toBe(1);
+    // Unregistered guest lookup spam returns [] and creates zero admission_window rows.
+    for(let i=0;i<5;i++){
+      expect(await guest.conn.procedures.lookupPlayerProfile({handle:"fleet_one"})).toEqual([]);
+      expect(await guest.conn.procedures.lookupPlayerProfile({handle:"missing_fleet"})).toEqual([]);
+    }
     expect(mine(guest.conn)).toEqual([]);
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(1);
+    expect((ownerSql("SELECT key FROM admission_window")[0]??[]).map(r=>String((r as [string])[0]))
+      .filter(k=>k.startsWith("account:profile_lookup:"))).toEqual([`account:profile_lookup:${bobId}`]);
     const reload=await connect(alice.token);
     expect(reload.identity).toBe(alice.identity);
     expect(mine(reload.conn)).toEqual(mine(alice.conn));
+    // Under operator pause: idempotent registration succeeds, fresh registration and registered lookup fail,
+    // and unregistered guest lookup still returns [] with zero quota writes.
+    ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
     await reload.conn.reducers.registerPlayerProfile({handle:"FLEET_ONE"});
     expect(mine(reload.conn)).toEqual(mine(alice.conn));
-    for(const table of ["player_account","player_profile"]){
+    await expect(guest.conn.reducers.registerPlayerProfile({handle:"fleet_three"})).rejects.toThrow("temporarily paused");
+    await expectProcedureReject(bob.conn.procedures.lookupPlayerProfile({handle:"fleet_one"}),"Profile lookup is temporarily paused");
+    expect(await guest.conn.procedures.lookupPlayerProfile({handle:"fleet_one"})).toEqual([]);
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(1);
+    expect(windowAccepted(`account:profile_lookup:${bobId}`)).toBe(1);
+    ownerSql("UPDATE admission_control SET paused = false WHERE id = 0");
+    // Exhaust bob's per-account hourly lookup quota and verify rollback of global lookup counter.
+    for(let i=1;i<PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour;i++){
+      expect(await bob.conn.procedures.lookupPlayerProfile({handle:"fleet_one"})).toEqual([
+        {accountId:aliceId,handle:"fleet_one"}
+      ]);
+    }
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour);
+    expect(windowAccepted(`account:profile_lookup:${bobId}`)).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour);
+    await expectProcedureReject(bob.conn.procedures.lookupPlayerProfile({handle:"fleet_one"}),"Profile lookup rate limit reached");
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour);
+    expect(windowAccepted(`account:profile_lookup:${bobId}`)).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour);
+    // Another registered caller (alice) still has her own per-account lookup quota.
+    expect(await alice.conn.procedures.lookupPlayerProfile({handle:"fleet_two"})).toEqual([
+      {accountId:bobId,handle:"fleet_two"}
+    ]);
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour+1);
+    expect(windowAccepted(`account:profile_lookup:${aliceId}`)).toBe(1);
+    for(const table of ["player_account","player_profile","admission_window"]){
       const forbidden=await fetch(host+"/v1/database/sea-siege-runtime-ci/sql",{
         method:"POST",headers:{Authorization:"Bearer "+guest.token,"Content-Type":"text/plain"},
         body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
@@ -571,7 +621,7 @@ it.skipIf(!reportDir||profile!=="smoke")("real player identity/profile contract"
       expect(forbidden.ok,table).toBe(false);
     }
     expect(errors).toEqual([]);
-    console.log("REAL_PLAYER_PROFILES: identity reload, unique handle, private tables, bounded lookup passed");
+    console.log("REAL_PLAYER_PROFILES: identity reload, unique handle, private tables, pause/quota abuse controls, zero guest quota rows passed");
   }finally{
     ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
     closing=true;for(const c of conns)c.disconnect();

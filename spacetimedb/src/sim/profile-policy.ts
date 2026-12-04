@@ -7,6 +7,21 @@ export const PROFILE_RULES = {
   reservedHandles: ["bot", "null", "undefined", "anonymous"],
 } as const;
 
+export const PROFILE_ABUSE_LIMITS = {
+  maxRegisteredAccounts: 10_000,
+  maxRegistrationsPerUtcHour: 30,
+  maxRegistrationsPerUtcDay: 120,
+  maxLookupsPerUtcHour: 300,
+  maxAccountLookupsPerUtcHour: 30,
+} as const;
+
+export function hasReachedAccountCapacity(
+  accountCount: bigint,
+  maxRegisteredAccounts: number = PROFILE_ABUSE_LIMITS.maxRegisteredAccounts,
+): boolean {
+  return accountCount >= BigInt(maxRegisteredAccounts);
+}
+
 export function normalizePlayerHandle(input: string): string | null {
   // Reject, rather than trim, whitespace and non-ASCII lookalikes.
   if (input.length < PROFILE_RULES.minHandleLength || input.length > PROFILE_RULES.maxHandleLength ||
