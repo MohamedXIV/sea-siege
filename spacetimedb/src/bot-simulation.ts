@@ -19,9 +19,10 @@ import { dispatchMaterialHarvest } from "./sim/material-harvest-command.ts";
 import { ADVANCED_RESOURCE_KINDS, canAffordResources, type AdvancedResourceKind,
   type ResourceWallet } from "./sim/materials.ts";
 import { purchaseShipRefit, alreadyInstalled, NO_SHIP_REFITS,
-  SHIP_REFIT_RULES, type ShipRefitState } from "./sim/ship-refits.ts";
+  SHIP_REFIT_RULES, refitMaximumShipHp, type ShipRefitState } from "./sim/ship-refits.ts";
 import { validateRefitStation } from "./sim/ship-refit-station.ts";
-import { chooseServiceBerth } from "./sim/bot-service.ts";
+import { chooseServiceBerth, recoveryQuote, BOT_RECOVERY_RULES } from "./sim/bot-service.ts";
+import { dispatchWorkshopRepair } from "./sim/workshop-command-dispatch.ts";
 import { withinWorkshopRange } from "./sim/workshop.ts";
 import { dispatchMovement, dispatchConstruction } from "./sim/world-command-dispatch.ts";
 import { dispatchAim, dispatchFire, type WeaponSource } from "./sim/combat-command-dispatch.ts";
@@ -172,7 +173,49 @@ export const advanceBots = spacetimedb.reducer(
         .filter(kind=>canAffordResources(currentWallet,SHIP_REFIT_RULES[kind].cost));
       const workshops=ownStructures.filter(row=>row.kind==="workshop"&&row.complete&&
         row.connected&&row.upgradeRemainingUs===0n);
-      if(affordableRefits.length&&workshops.length){
+      let recovery: BotObservation["recovery"];
+      const recoveringShipIds:bigint[]=[];
+      if(workshops.length){
+        const candidates: {workshop:typeof workshops[number];vessel:typeof ownShips[number];
+          requestedHp:number;cost:number;ratio:number;distance:number;inRange:boolean}[]=[];
+        for(const vessel of ownShips){
+          const base=ECONOMY_RULES.ships[vessel.kind as ShipKind].hp;
+          if(vessel.hp>=base+SHIP_REFIT_RULES.reinforced_hull.bonusHp)continue;
+          const maxHp=refitMaximumShipHp(base,ctx.db.shipRefit.shipId.find(vessel.id)??NO_SHIP_REFITS);
+          if(vessel.hp/maxHp>=BOT_RECOVERY_RULES.serviceBelow)continue;
+          const route=ctx.db.shipRoute.shipId.find(vessel.id);
+          const active=ctx.db.attackOrder.shipId.find(vessel.id);
+          const inbound=Boolean(route&&!active&&workshops.some(w=>withinWorkshopRange(
+            {x:w.gridX+w.width/2,y:w.gridY+w.height/2},
+            {x:vessel.targetX,y:vessel.targetY},w.level)));
+          if(inbound){recoveringShipIds.push(vessel.id);continue;}
+          for(const workshop of workshops){
+            const center={x:workshop.gridX+workshop.width/2,y:workshop.gridY+workshop.height/2};
+            const inRange=withinWorkshopRange(center,{x:vessel.x,y:vessel.y},workshop.level);
+            // Only redirect a non-service route if critically hurt. In-range
+            // repair is a stationary action, not a remote heal while moving.
+            if(inRange&&(route||Math.hypot(vessel.velocityX,vessel.velocityY)>.01))continue;
+            const quote=recoveryQuote({difficulty,hp:vessel.hp,maxHp,level:workshop.level,
+              salvage:faction.salvage,inRange});
+            if(!quote)continue;
+            candidates.push({workshop,vessel,...quote,ratio:vessel.hp/maxHp,
+              distance:Math.hypot(vessel.x-center.x,vessel.y-center.y),inRange});
+          }
+        }
+        candidates.sort((a,b)=>a.ratio-b.ratio||Number(b.inRange)-Number(a.inRange)||
+          a.distance-b.distance||(a.vessel.id<b.vessel.id?-1:a.vessel.id>b.vessel.id?1:0)||
+          (a.workshop.id<b.workshop.id?-1:a.workshop.id>b.workshop.id?1:0));
+        for(const candidate of candidates.slice(0,BOT_RECOVERY_RULES.maxRetreatCandidates)){
+          const {workshop,vessel,requestedHp,cost,inRange}=candidate;
+          if(inRange){recovery={shipId:vessel.id,workshopId:workshop.id,requestedHp,cost};break;}
+          if(recoveringShipIds.length)continue;
+          const destination=chooseServiceBerth(
+            {x:workshop.gridX+workshop.width/2,y:workshop.gridY+workshop.height/2},
+            workshop.level,vessel,pathEnvironment(),(nowUs-match.startedAtUs)/difficultyRule.intervalUs);
+          if(destination){recovery={shipId:vessel.id,workshopId:workshop.id,requestedHp,cost,destination};break;}
+        }
+      }
+      if(affordableRefits.length&&workshops.length&&!recovery&&!recoveringShipIds.length){
         const approaches: {workshop:typeof workshops[number];vessel:typeof ownShips[number];
           kind:typeof affordableRefits[number];distance:number}[]=[];
         let inbound=false;
@@ -303,7 +346,7 @@ export const advanceBots = spacetimedb.reducer(
         })),
         structures: ownObservedStructures,
         visibleEnemies, knownDeposits, knownMaterials,
-        wallet: currentWallet, legalRefits, refitApproach, legalBuildCandidates,
+        wallet: currentWallet, legalRefits, refitApproach, recovery, recoveringShipIds, legalBuildCandidates,
         explorationFrontiers: [...frontiers.values()].sort((a,b) => a.y - b.y || a.x - b.x),
       };
       const result = decideBot(observation, difficulty);
@@ -398,6 +441,27 @@ export const advanceBots = spacetimedb.reducer(
             },
           });
           if (!result.ok) continue;
+        } else if (intent.type === "repair") {
+          if(!recovery||recovery.destination||recovery.shipId!==intent.shipId||
+             recovery.workshopId!==intent.workshopId||recovery.requestedHp!==intent.requestedHp)continue;
+          const vessel=ctx.db.ship.id.find(intent.shipId);
+          const workshop=ctx.db.structure.id.find(intent.workshopId);
+          const factionNow=ctx.db.factionState.id.find(faction.id);
+          if(!vessel||!workshop||!factionNow||ctx.db.shipRoute.shipId.find(vessel.id)||
+             Math.hypot(vessel.velocityX,vessel.velocityY)>.01)continue;
+          const base=ECONOMY_RULES.ships[vessel.kind as ShipKind].hp;
+          const result=dispatchWorkshopRepair({
+            faction:{matchId:match.id,slot:bot.slot,controller:"bot",eliminated:factionNow.eliminated},
+            workshop,target:{id:vessel.id,matchId:vessel.matchId,ownerSlot:vessel.ownerSlot,
+              type:"ship",kind:vessel.kind,hp:vessel.hp,level:1,complete:true,connected:true,
+              x:vessel.x,y:vessel.y,maxHpBonus:refitMaximumShipHp(base,
+                ctx.db.shipRefit.shipId.find(vessel.id)??NO_SHIP_REFITS)-base},
+            requestedHp:intent.requestedHp,salvage:factionNow.salvage,
+          },{
+            setBalance:salvage=>ctx.db.factionState.id.update({...factionNow,salvage}),
+            setTargetHp:(_,hp)=>ctx.db.ship.id.update({...vessel,hp,updatedAt:ctx.timestamp}),
+          });
+          if(result.ok)ctx.db.attackOrder.shipId.delete(vessel.id);
         } else if (intent.type === "refit") {
           const vessel = ctx.db.ship.id.find(intent.shipId);
           const workshop = ctx.db.structure.id.find(intent.workshopId);
@@ -452,10 +516,12 @@ export const advanceBots = spacetimedb.reducer(
           const vessel = ctx.db.ship.id.find(intent.shipId);
           const serviceMove=intent.purpose==="refit"&&refitApproach?.shipId===intent.shipId&&
             refitApproach.destination.x===intent.destination.x&&refitApproach.destination.y===intent.destination.y;
-          if (!vessel || ctx.db.shipRoute.shipId.find(vessel.id) ||
-              (!serviceMove&&(ctx.db.harvestOrder.shipId.find(vessel.id) ||
+          const retreatMove=intent.purpose==="retreat"&&recovery?.shipId===intent.shipId&&
+            recovery.destination?.x===intent.destination.x&&recovery.destination?.y===intent.destination.y;
+          if (!vessel || (!retreatMove&&ctx.db.shipRoute.shipId.find(vessel.id)) ||
+              (!serviceMove&&!retreatMove&&(ctx.db.harvestOrder.shipId.find(vessel.id) ||
                 ctx.db.materialHarvestOrder.shipId.find(vessel.id))) ||
-              ctx.db.attackOrder.shipId.find(vessel.id)) continue;
+              (!retreatMove&&ctx.db.attackOrder.shipId.find(vessel.id))) continue;
           const result = dispatchMovement({
             faction: { matchId: match.id, slot: bot.slot, controller: "bot",
               eliminated: faction.eliminated },

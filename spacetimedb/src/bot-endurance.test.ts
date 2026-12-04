@@ -10,6 +10,7 @@ import { generateMaterialNodes } from "./sim/material-world.ts";
 import { deriveBotSeed } from "./sim/bot-seats.ts";
 import { BOT_RULES } from "./sim/bot-policy.ts";
 import { STRATEGY_RULES } from "./sim/bot-strategy.ts";
+import { SHIP_REFIT_RULES } from "./sim/ship-refits.ts";
 import { MATCH_RULES } from "./sim/match-outcome.ts";
 import { ECONOMY_RULES } from "./sim/economy.ts";
 import { COMBAT_RULES } from "./sim/combat.ts";
@@ -104,6 +105,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
   const calls = { bots: 0, economy: 0, motion: 0, combat: 0, construction: 0, deadline: 0 };
   const botDurations: number[] = [];
   const observedRefits=new Set<string>();
+  let observedRepairActions=0, observedRepairedHp=0;
   const samples = [];
   const begin = performance.now();
   const maxSteps = Math.min(durationMs, MATCH_RULES.durationMs) / STEP_MS;
@@ -141,7 +143,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
         s.gridX, s.gridY, s.complete, s.connected]),
       queues: [...test.db.productionOrder.matchId.filter(matchId)].length,
       refits: [...test.db.shipRefit.matchId.filter(matchId)].length,
-      observedRefits:[...observedRefits].sort(),
+      observedRefits:[...observedRefits].sort(),observedRepairActions,observedRepairedHp,
     };
   }
   samples.push(sample(0));
@@ -181,10 +183,20 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
       if (elapsedUs % BOT_RULES.strategicTickUs === 0n) {
         const timer = [...test.db.botSchedule.matchId.filter(matchId)][0];
         if (timer) {
+          const before=new Map([...test.db.ship.matchId.filter(matchId)].map(v=>[v.id,{
+            hp:v.hp,reinforced:Boolean(test.db.shipRefit.shipId.find(v.id)?.reinforcedHull),
+          }]));
           const t = performance.now();
           test.withReducerTx(internal, ctx => moduleExports.advanceBots(ctx, { arg: timer }));
           botDurations.push(performance.now() - t);
           calls.bots++;
+          for(const vessel of test.db.ship.matchId.filter(matchId)){
+            const old=before.get(vessel.id);
+            if(!old)continue;
+            const newHull=!old.reinforced&&test.db.shipRefit.shipId.find(vessel.id)?.reinforcedHull;
+            const healed=vessel.hp-old.hp-(newHull?SHIP_REFIT_RULES.reinforced_hull.bonusHp:0);
+            if(healed>0){observedRepairActions++;observedRepairedHp+=healed;}
+          }
           for(const row of test.db.shipRefit.matchId.filter(matchId)){
             if(row.highOutputEngine)observedRefits.add(row.shipId+':engine');
             if(row.reinforcedHull)observedRefits.add(row.shipId+':hull');
@@ -234,6 +246,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     botMaxMs: sorted[sorted.length - 1] ?? 0,
     ships: final.ships.length, structures: final.structures.length,
     refits: final.refits, observedRefitPurchases: final.observedRefits.length,
+    observedRepairActions:final.observedRepairActions,observedRepairedHp:final.observedRepairedHp,
     queues: final.queues, factions: final.factions,
     finalStructureKinds: Object.fromEntries([...new Set(final.structures.map(s=>String(s[2])))].sort()
       .map(kind=>[kind,final.structures.filter(s=>s[2]===kind).length])),

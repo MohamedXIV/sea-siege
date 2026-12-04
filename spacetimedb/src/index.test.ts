@@ -2260,3 +2260,31 @@ it("finished bot match has a durable member-only scoreboard and cannot be finali
   );
   expect([...test.db.matchFinalStanding.matchId.filter(matchId)]).toHaveLength(2);
 });
+
+it("a damaged hard Bot repairs at its own Workshop using the shared paid repair contract",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth("bot-paid-repair",2212n);
+  test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const matchId=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId,difficulty:"hard"}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId}));
+  const faction=[...test.db.factionState.matchId.filter(matchId)].find(row=>row.controller==="bot")!;
+  const core=[...test.db.structure.matchId.filter(matchId)].find(row=>row.ownerSlot===faction.slot&&row.kind==="command_core")!;
+  const vessel=[...test.db.ship.matchId.filter(matchId)].find(row=>row.ownerSlot===faction.slot)!;
+  test.withReducerTx(TestAuth.internal(),ctx=>{
+    ctx.db.structure.insert({id:0n,matchId,ownerSlot:faction.slot,kind:"workshop",
+      channel:"superstructure",gridX:core.gridX,gridY:core.gridY+3,width:2,height:2,
+      hp:680,lastFiredAtUs:-1n,turretAngleDeg:0,level:1,upgradeRemainingUs:0n,
+      upgradeStartedAtUs:0n,complete:true,connected:true,completeAtUs:0n});
+    ctx.db.ship.id.update({...vessel,hp:40,x:core.gridX+2.5,y:core.gridY+5.5,
+      velocityX:0,velocityY:0});
+    // Isolate the repair charge from unrelated construction/production.
+    ctx.db.factionState.id.update({...faction,salvage:30});
+  });
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  const timer=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.advanceBots(ctx,{arg:timer}));
+  expect(test.db.ship.id.find(vessel.id)?.hp).toBe(100);
+  expect(test.db.factionState.id.find(faction.id)?.salvage).toBe(0);
+  expect([...test.db.matchMember.matchId.filter(matchId)]).toHaveLength(1);
+});

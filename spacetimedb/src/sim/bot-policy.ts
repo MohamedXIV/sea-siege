@@ -63,6 +63,10 @@ export type BotObservation = Readonly<{
   legalRefits?: readonly LegalRefitCandidate[];
   /** One affordable own-ship service approach, with physically valid berth. */
   refitApproach?: Readonly<LegalRefitCandidate & {destination:Position}>;
+  /** A current own-workshop quote, or a retreat to an actual service berth. */
+  recovery?: Readonly<{shipId:bigint;workshopId:bigint;requestedHp:number;cost:number;destination?:Position}>;
+  /** Damaged hulls already moving toward an operational workshop. */
+  recoveringShipIds?: readonly bigint[];
   /** ONLY legal candidates generated from server-authorized local knowledge. */
   legalBuildCandidates: readonly LegalBuildCandidate[];
   /** Explorable frontier centers, never secret enemy positions. */
@@ -76,7 +80,8 @@ export type BotIntent =
   | Readonly<{ type: 'harvest_material'; shipId: bigint; nodeId: bigint; kind: AdvancedResourceKind }>
   | Readonly<{ type: 'release_material'; shipId: bigint }>
   | Readonly<{ type: 'refit'; workshopId: bigint; shipId: bigint; kind: ShipRefitKind }>
-  | Readonly<{ type: 'move'; shipId: bigint; destination: Position; purpose?: 'refit' }>
+  | Readonly<{ type: 'repair'; shipId:bigint;workshopId:bigint;requestedHp:number }>
+  | Readonly<{ type: 'move'; shipId: bigint; destination: Position; purpose?: 'refit'|'retreat' }>
   | Readonly<{ type: 'build'; kind: LegalBuildCandidate['kind']; gridX: number; gridY: number }>
   | Readonly<{ type: 'enqueue'; yardId: bigint; shipKind: ShipKind }>;
 export type BotDecision = Readonly<{ intents: readonly BotIntent[]; nextDecisionUs: bigint }>;
@@ -132,7 +137,7 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
   const epoch = obs.nowUs / rule.intervalUs;
   const intents: BotIntent[] = [];
   let reservedSalvage = 0;
-  const usedShips = new Set<bigint>();
+  const usedShips = new Set<bigint>(obs.recoveringShipIds??[]);
   const occupiedTargets = new Set<string>();
   const reservedMaterialNodes = new Set<bigint>();
   const ships = [...obs.ships].sort((a, b) => sortBigint(a.id, b.id));
@@ -164,9 +169,25 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
     if (shipId !== undefined) usedShips.add(shipId);
   };
 
+  // Recover one valuable hull before optional combat. Inbound damaged
+  // vessels are not reassigned by local pursuit or economic orders.
+  const recovery=obs.recovery;
+  if(recovery && canAdd() && !usedShips.has(recovery.shipId) &&
+     ships.some(s=>s.id===recovery.shipId) &&
+     Number.isSafeInteger(recovery.requestedHp)&&recovery.requestedHp>0&&
+     Number.isSafeInteger(recovery.cost)&&recovery.cost>0&&recovery.cost<=wallet.iron){
+    if(recovery.destination && validPosition(recovery.destination))
+      emit({type:'move',shipId:recovery.shipId,destination:recovery.destination,purpose:'retreat'},recovery.shipId);
+    else if(!recovery.destination)
+      emit({type:'repair',shipId:recovery.shipId,workshopId:recovery.workshopId,
+        requestedHp:recovery.requestedHp},recovery.shipId);
+    reservedSalvage+=recovery.cost;
+  }
+
   // Defense/attack actions: only living public hostiles from this match.
   for (const ship of ships) {
     if (!canAdd()) break;
+    if (usedShips.has(ship.id)) continue;
     const weapon = COMBAT_RULES.weapons[ship.kind as WeaponKind];
     if (!weapon) continue;
     // Persistent combat owns chase, aim and fire. Do not spend a strategic

@@ -2,7 +2,9 @@
  * footprint, not a valid ship destination. Choose actual water cell centers
  * inside the service radius and rotate among a few nearest valid berths. */
 import { isNavigationCellBlocked, type CollisionEnvironment } from './collision.ts';
-import { workshopTier } from './workshop.ts';
+import { workshopTier, calculateRepair } from './workshop.ts';
+import { ECONOMY_RULES } from './economy.ts';
+import type { BotDifficulty } from './bot-policy.ts';
 import type { Position } from './bot-policy.ts';
 export const BOT_SERVICE_RULES={alternativeBerths:3} as const;
 export function chooseServiceBerth(
@@ -27,4 +29,28 @@ export function chooseServiceBerth(
     if(choices.length>=BOT_SERVICE_RULES.alternativeBerths)break;
   }
   return choices.length?choices[Number(epoch%BigInt(choices.length))]:undefined;
+}
+
+/** Strategy thresholds only; repair prices and healing limits remain shared. */
+export const BOT_RECOVERY_RULES={
+  retreatBelow:{easy:0,normal:.25,hard:.45},
+  serviceBelow:.85,
+  minimumRepairHp:20,
+  maxRetreatCandidates:3,
+} as const;
+export function recoveryQuote(input:Readonly<{
+  difficulty:BotDifficulty; hp:number; maxHp:number; level:number;
+  salvage:number; inRange:boolean;
+}>):Readonly<{requestedHp:number;cost:number}>|undefined{
+  const {difficulty,hp,maxHp,level,salvage,inRange}=input;
+  const critical=hp/maxHp<=BOT_RECOVERY_RULES.retreatBelow[difficulty];
+  if(hp<=0||hp>=maxHp||(!inRange&&!critical)||
+    hp/maxHp>=BOT_RECOVERY_RULES.serviceBelow)return;
+  const tier=workshopTier(level);
+  // Reserve a replacement economy hull unless the vessel is critically hurt.
+  const available=Math.max(0,salvage-(critical?0:ECONOMY_RULES.ships.scout.cost));
+  const requestedHp=Math.min(maxHp-hp,tier.maxRepairHp,available*tier.hpPerSalvage);
+  if(requestedHp<Math.min(BOT_RECOVERY_RULES.minimumRepairHp,maxHp-hp))return;
+  const quote=calculateRepair(hp,maxHp,requestedHp,level);
+  return {requestedHp,cost:quote.salvageCost};
 }
