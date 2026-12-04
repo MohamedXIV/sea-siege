@@ -1,0 +1,76 @@
+name: Standalone runtime validation
+on:
+  push:
+    branches: [feat/strategic-bot-endurance]
+    paths: ['spacetimedb/**', 'tests/runtime-profile.test.ts', '.github/workflows/runtime.yml', 'src/network/spacetime-client.ts']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: runtime-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SEA_SIEGE_RUNTIME_REPORT_DIR: ${{ runner.temp }}/sea-siege-runtime-report
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            spacetimedb/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix spacetimedb
+      - name: Locked local Standalone + bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$SEA_SIEGE_RUNTIME_REPORT_DIR" "$RUNNER_TEMP/runtime-bin" "$RUNNER_TEMP/runtime-home"
+          VERSION=$(node -p "require('./spacetimedb/package-lock.json').packages['node_modules/spacetimedb'].version")
+          test "$VERSION" = "2.14.0"
+          test "$VERSION" = "$(node -p "require('./package-lock.json').packages['node_modules/spacetimedb'].version")"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/runtime.tar.gz" "https://github.com/clockworklabs/SpacetimeDB/releases/download/v$VERSION/spacetime-x86_64-unknown-linux-gnu.tar.gz"
+          echo "2d8950dc3c67910aa80aa7612efddb5ee6ed53c443573f617b3ad65fef2aa084  $RUNNER_TEMP/runtime.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/runtime.tar.gz" -C "$RUNNER_TEMP/runtime-bin"
+          CLI=$(find "$RUNNER_TEMP/runtime-bin" -type f -name spacetimedb-cli -print -quit)
+          if [ -z "$CLI" ]; then CLI=$(find "$RUNNER_TEMP/runtime-bin" -type f -name spacetime -print -quit); fi
+          SERVER=$(find "$RUNNER_TEMP/runtime-bin" -type f -name spacetimedb-standalone -print -quit)
+          test -n "$CLI" && test -n "$SERVER"
+          chmod +x "$CLI" "$SERVER"
+          "$CLI" --version
+          "$SERVER" --version
+          "$CLI" generate --lang typescript --module-path ./spacetimedb --out-dir ./src/module_bindings
+          echo "RUNTIME_CLI=$CLI" >> "$GITHUB_ENV"
+          echo "RUNTIME_SERVER=$SERVER" >> "$GITHUB_ENV"
+      - name: Run isolated disk-backed server and real clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/runtime-home"
+          mkdir -p "$HOME/keys"
+          "$RUNTIME_SERVER" start --listen-addr 127.0.0.1:33017 --data-dir "$HOME/data" --jwt-key-dir "$HOME/keys" --non-interactive >"$SEA_SIEGE_RUNTIME_REPORT_DIR/server.log" 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            kill -0 "$SERVER_PID"
+            if curl --fail --silent http://127.0.0.1:33017/health >"$SEA_SIEGE_RUNTIME_REPORT_DIR/health.json"; then break; fi
+            sleep 1
+          done
+          node -e 'const h=require(process.env.SEA_SIEGE_RUNTIME_REPORT_DIR+"/health.json");if(h.version!=="2.14.0")process.exit(1)'
+          "$RUNTIME_CLI" publish --no-config --server http://127.0.0.1:33017 --module-path ./spacetimedb --yes=skip-login sea-siege-runtime-ci
+          npm run test:client -- tests/runtime-profile.test.ts --reporter=verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: standalone-runtime-profile
+          path: ${{ env.SEA_SIEGE_RUNTIME_REPORT_DIR }}
+          retention-days: 14
+          if-no-files-found: error
