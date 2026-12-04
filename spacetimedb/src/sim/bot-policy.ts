@@ -12,6 +12,7 @@ import { type ResourceWallet, type AdvancedResourceKind, canAffordResources } fr
 import { SHIP_REFIT_RULES, type ShipRefitKind } from './ship-refits.ts';
 import { constructionGoal, createPlacementStrategy, chooseRaidTarget, raidTargetKey, STRATEGY_RULES } from './bot-strategy.ts';
 import { raidResourceValues, type PressurePlan } from './bot-territory.ts';
+import type { FleetPlan } from './bot-fleet.ts';
 
 export const BOT_RULES = {
   strategicTickUs: 1_000_000n,
@@ -70,6 +71,7 @@ export type BotObservation = Readonly<{
   recoveringShipIds?: readonly bigint[];
   /** One hard-mode picket, inferred from real position or route. */
   territory?: PressurePlan;
+  fleet?: FleetPlan;
   /** ONLY legal candidates generated from server-authorized local knowledge. */
   legalBuildCandidates: readonly LegalBuildCandidate[];
   /** Explorable frontier centers, never secret enemy positions. */
@@ -84,7 +86,7 @@ export type BotIntent =
   | Readonly<{ type: 'release_material'; shipId: bigint }>
   | Readonly<{ type: 'refit'; workshopId: bigint; shipId: bigint; kind: ShipRefitKind }>
   | Readonly<{ type: 'repair'; shipId:bigint;workshopId:bigint;requestedHp:number }>
-  | Readonly<{ type: 'move'; shipId: bigint; destination: Position; purpose?: 'refit'|'retreat'|'territory' }>
+  | Readonly<{ type: 'move'; shipId: bigint; destination: Position; purpose?: 'refit'|'retreat'|'territory'|'rally' }>
   | Readonly<{ type: 'build'; kind: LegalBuildCandidate['kind']; gridX: number; gridY: number }>
   | Readonly<{ type: 'enqueue'; yardId: bigint; shipKind: ShipKind }>;
 export type BotDecision = Readonly<{ intents: readonly BotIntent[]; nextDecisionUs: bigint }>;
@@ -279,6 +281,38 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
       if(!territory.destination)usedShips.add(ship.id);
       else if(!ship.busy&&canAdd()&&validPosition(territory.destination))
         emit({type:'move',shipId:ship.id,destination:territory.destination,purpose:'territory'},ship.id);
+    }
+  }
+
+  // Combined-arms work uses the same per-faction order budget. Local
+  // combat, recovery, service and the picket retain higher priority.
+  const fleet=obs.fleet;
+  if(difficulty==='hard'&&fleet&&yards.length&&
+      !usedShips.has(fleet.escortId)&&!usedShips.has(fleet.siegeId)){
+    const siege=ships.find(s=>s.id===fleet.siegeId&&s.kind==='siege');
+    const escort=ships.find(s=>s.id===fleet.escortId&&s.kind==='gunboat');
+    if(siege&&escort){
+      if(fleet.kind==='rally'&&!siege.busy&&!siege.attackTarget){
+        if(!fleet.destination&&escort.busy&&!escort.attackTarget){
+          usedShips.add(siege.id);usedShips.add(escort.id);
+        }else if(fleet.destination&&!escort.busy&&canAdd()&&validPosition(fleet.destination)){
+          emit({type:'move',shipId:escort.id,destination:fleet.destination,purpose:'rally'},escort.id);
+          usedShips.add(siege.id);
+        }
+      }else if(fleet.kind==='assault'&&!escort.busy&&!escort.attackTarget){
+        const objective=liveEnemies.find(e=>e.entityType==='structure'&&e.id===fleet.objectiveId);
+        const screen=liveEnemies.find(e=>e.entityType==='ship'&&e.id===fleet.screenTargetId);
+        const siegeReady=fleet.siegeAlreadyAttacking?
+          siege.attackTarget?.targetType==='structure'&&siege.attackTarget.targetId===fleet.objectiveId&&
+          !siege.attackTarget.stalled:!siege.busy&&!siege.attackTarget;
+        const needed=fleet.siegeAlreadyAttacking?1:2;
+        if(objective&&siegeReady&&intents.length+needed<=rule.maxOrders){
+          if(!fleet.siegeAlreadyAttacking)
+            emit({type:'attack',shipId:siege.id,targetType:'structure',targetId:objective.id},siege.id);
+          emit({type:'attack',shipId:escort.id,targetType:screen?'ship':'structure',
+            targetId:screen?.id??objective.id},escort.id);
+        }
+      }
     }
   }
 

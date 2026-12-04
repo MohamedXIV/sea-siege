@@ -10,6 +10,7 @@ import { prepareStructurePlacement, CONSTRUCTION_RULES, type StructureKind } fro
 import { constructionGoal, createPlacementStrategy } from "./sim/bot-strategy.ts";
 import { planMountedFootprint } from "./sim/bot-construction-plan.ts";
 import { planTerritorialPressure, TERRITORY_RULES } from "./sim/bot-territory.ts";
+import { planCombinedArms } from "./sim/bot-fleet.ts";
 import { ECONOMY_RULES, type ShipKind } from "./sim/economy.ts";
 import { COMBAT_RULES, terrainLineOfSight, weaponDefinition } from "./sim/combat.ts";
 import { angularDifference, desiredBearing } from "./sim/turret-aim.ts";
@@ -369,7 +370,16 @@ export const advanceBots = spacetimedb.reducer(
         wallet: currentWallet, legalRefits, refitApproach, recovery, recoveringShipIds, territory, legalBuildCandidates,
         explorationFrontiers: [...frontiers.values()].sort((a,b) => a.y - b.y || a.x - b.x),
       };
-      const result = decideBot(observation, difficulty);
+      const excluded=new Set<bigint>(recoveringShipIds);
+      for(const id of [recovery?.shipId,refitApproach?.shipId,territory?.shipId])
+        if(id!==undefined)excluded.add(id);
+      const fleet=difficulty==="hard"&&ownObservedStructures.some(st=>st.kind==="shipyard"&&st.complete&&st.connected)?
+        planCombinedArms(observation.ships.map(ship=>{
+          const row=ownShips.find(v=>v.id===ship.id)!;
+          return {...ship,radiusCells:row.radiusCells,
+            routeTarget:ctx.db.shipRoute.shipId.find(row.id)?{x:row.targetX,y:row.targetY}:undefined};
+        }),visibleEnemies,excluded,previewEnvironment,nowUs-match.startedAtUs):undefined;
+      const result = decideBot({...observation,fleet}, difficulty);
       if (result.intents.length > difficultyRule.maxOrders)
         throw new Error("Bot exceeded configured strategic action budget");
 
@@ -538,6 +548,8 @@ export const advanceBots = spacetimedb.reducer(
             refitApproach.destination.x===intent.destination.x&&refitApproach.destination.y===intent.destination.y;
           const retreatMove=intent.purpose==="retreat"&&recovery?.shipId===intent.shipId&&
             recovery.destination?.x===intent.destination.x&&recovery.destination?.y===intent.destination.y;
+          if(intent.purpose==="rally"&&(fleet?.kind!=="rally"||fleet.escortId!==intent.shipId||
+            fleet.destination?.x!==intent.destination.x||fleet.destination?.y!==intent.destination.y))continue;
           if(intent.purpose==="territory"&&(!territory?.destination||territory.shipId!==intent.shipId||
             territory.destination.x!==intent.destination.x||territory.destination.y!==intent.destination.y))continue;
           if (!vessel || (!retreatMove&&ctx.db.shipRoute.shipId.find(vessel.id)) ||

@@ -108,6 +108,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
   const observedRefits=new Set<string>();
   let observedRepairActions=0, observedRepairedHp=0;
   let resourcePicketRouteStarts=0;
+  let combinedArmsAttackTicks=0;
   const samples = [];
   const begin = performance.now();
   const maxSteps = Math.min(durationMs, MATCH_RULES.durationMs) / STEP_MS;
@@ -145,7 +146,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
         s.gridX, s.gridY, s.complete, s.connected]),
       queues: [...test.db.productionOrder.matchId.filter(matchId)].length,
       refits: [...test.db.shipRefit.matchId.filter(matchId)].length,
-      observedRefits:[...observedRefits].sort(),observedRepairActions,observedRepairedHp,resourcePicketRouteStarts,
+      observedRefits:[...observedRefits].sort(),observedRepairActions,observedRepairedHp,resourcePicketRouteStarts,combinedArmsAttackTicks,
     };
   }
   samples.push(sample(0));
@@ -196,6 +197,19 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
             .filter(b=>b.difficulty==="hard").map(b=>b.slot));
           const resources=[...test.db.salvageNode.matchId.filter(matchId),...test.db.materialNode.matchId.filter(matchId)];
           const workshops=[...test.db.structure.matchId.filter(matchId)].filter(s=>s.kind==="workshop"&&s.complete&&s.connected);
+          const combatHulls=[...test.db.ship.matchId.filter(matchId)].filter(v=>hardSlots.has(v.ownerSlot));
+          if(combatHulls.some(siege=>{
+            if(siege.kind!=="siege")return false;
+            const attack=test.db.attackOrder.shipId.find(siege.id);
+            if(!attack||attack.targetType!=="structure")return false;
+            return combatHulls.some(g=>{
+              if(g.kind!=="gunboat"||g.ownerSlot!==siege.ownerSlot||
+                Math.hypot(g.x-siege.x,g.y-siege.y)>COMBAT_RULES.weapons.gunboat.range*.75)return false;
+              const escort=test.db.attackOrder.shipId.find(g.id);
+              return Boolean(escort&&((escort.targetType==="structure"&&escort.targetId===attack.targetId)||
+                escort.targetType==="ship"));
+            });
+          }))combinedArmsAttackTicks++;
           for(const vessel of test.db.ship.matchId.filter(matchId)){
             const old=before.get(vessel.id);
             if(!old||old.revision===vessel.revision||vessel.kind!=="gunboat"||!hardSlots.has(vessel.ownerSlot)||
@@ -265,6 +279,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     refits: final.refits, observedRefitPurchases: final.observedRefits.length,
     observedRepairActions:final.observedRepairActions,observedRepairedHp:final.observedRepairedHp,
     resourcePicketRouteStarts:final.resourcePicketRouteStarts,
+    combinedArmsAttackTicks:final.combinedArmsAttackTicks,
     queues: final.queues, factions: final.factions,
     finalStructureKinds: Object.fromEntries([...new Set(final.structures.map(s=>String(s[2])))].sort()
       .map(kind=>[kind,final.structures.filter(s=>s[2]===kind).length])),
