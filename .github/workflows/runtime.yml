@@ -13,8 +13,6 @@ jobs:
   standalone:
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    env:
-      SEA_SIEGE_RUNTIME_REPORT_DIR: ${{ runner.temp }}/sea-siege-runtime-report
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +29,8 @@ jobs:
       - run: npm ci --prefix spacetimedb
       - name: Locked local Standalone + bindings
         shell: bash
+        env:
+          SEA_SIEGE_RUNTIME_REPORT_DIR: ${{ runner.temp }}/sea-siege-runtime-report
         run: |
           set -euo pipefail
           mkdir -p "$SEA_SIEGE_RUNTIME_REPORT_DIR" "$RUNNER_TEMP/runtime-bin" "$RUNNER_TEMP/runtime-home"
@@ -52,6 +52,8 @@ jobs:
           echo "RUNTIME_SERVER=$SERVER" >> "$GITHUB_ENV"
       - name: Run isolated disk-backed server and real clients
         shell: bash
+        env:
+          SEA_SIEGE_RUNTIME_REPORT_DIR: ${{ runner.temp }}/sea-siege-runtime-report
         run: |
           set -euo pipefail
           export HOME="$RUNNER_TEMP/runtime-home"
@@ -71,6 +73,6 @@ jobs:
         if: always()
         with:
           name: standalone-runtime-profile
-          path: ${{ env.SEA_SIEGE_RUNTIME_REPORT_DIR }}
+          path: ${{ runner.temp }}/sea-siege-runtime-report
           retention-days: 14
           if-no-files-found: error
