@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decideBot } from '../spacetimedb/src/sim/bot-policy.ts';
+import { isBotAttackStalled, ATTACK_RULES } from '../spacetimedb/src/sim/attack-order.ts';
 import { createPlacementStrategy, chooseRaidTarget } from '../spacetimedb/src/sim/bot-strategy.ts';
 import { prepareStructurePlacement, validateStructurePlacement, initialStructures } from '../spacetimedb/src/sim/construction.ts';
 const p=(x,y)=>({x,y});
@@ -52,4 +53,25 @@ test('prepared placement returns exactly the ordinary validator result across ca
  for(const kind of ['platform','shipyard','salvage_rig','workshop','cannon'])
   for(let y=6;y<15;y++)for(let x=6;x<15;x++)
     assert.equal(prepared(kind,x,y),validateStructurePlacement({...base,kind,gridX:x,gridY:y}));
+});
+
+test('stalled persistent hard raid selects an alternative without reissuing the same target',()=>{
+ const gun={...ship('gunboat',2,20,20),busy:true,
+   attackTarget:{targetType:'structure',targetId:9n,stalled:true}};
+ const contacts=[enemy('salvage_rig',9,50,20),enemy('shipyard',10,51,20)];
+ const input=obs({ships:[ship('scout',1,19,20),gun],visibleEnemies:contacts});
+ const result=decideBot(input,'hard');
+ assert.deepEqual(result.intents[0],{type:'attack',shipId:2n,targetType:'structure',targetId:10n});
+ assert.equal(decideBot({...input,visibleEnemies:[contacts[0]]},'hard').intents.some(i=>i.type==='attack'),false);
+ const active={...gun,attackTarget:{...gun.attackTarget,stalled:false}};
+ assert.equal(decideBot({...input,ships:[input.ships[0],active]},'hard').intents.some(i=>i.type==='attack'),false);
+});
+
+test('stall requires idle, non-engageable and no recent shot/order',()=>{
+ const nowUs=100_000_000n;
+ const base={nowUs,issuedAtUs:nowUs-ATTACK_RULES.botStallUs,lastFiredAtUs:-1n,
+   hasRoute:false,canEngage:false};
+ assert.equal(isBotAttackStalled(base),true);
+ for(const change of [{hasRoute:true},{canEngage:true},{issuedAtUs:nowUs-1n},{lastFiredAtUs:nowUs-1n}])
+   assert.equal(isBotAttackStalled({...base,...change}),false);
 });

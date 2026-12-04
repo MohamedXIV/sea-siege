@@ -521,8 +521,10 @@ export const advanceCombat = spacetimedb.reducer(
         upsertAim: (type, id, angle) => {
           const current = Array.from(ctx.db.turretAim.matchId.filter(timer.matchId))
             .find(row => row.sourceType === type && row.sourceId === id);
-          if (current) ctx.db.turretAim.id.update({ ...current, desiredAngleDeg: angle });
-          else ctx.db.turretAim.insert({
+          if (current) {
+            if (current.desiredAngleDeg !== angle)
+              ctx.db.turretAim.id.update({ ...current, desiredAngleDeg: angle });
+          } else ctx.db.turretAim.insert({
             id: 0n, matchId: timer.matchId, sourceType: type,
             sourceId: id, desiredAngleDeg: angle,
           });
@@ -617,11 +619,14 @@ export const advanceCombat = spacetimedb.reducer(
               faction: capability, ship: vessel, destination,
               environment: attackEnvironment!, destinationVisible: true,
             }, movementPorts(vessel.id));
-            if (moved.ok) { issued = true; break; }
+            // A successful zero-length move does not represent a chase.
+            if (moved.ok && ctx.db.shipRoute.shipId.find(vessel.id)) { issued = true; break; }
+            if (moved.ok) break;
           }
           ctx.db.attackOrder.shipId.update({
             ...order,
-            nextChaseAtUs: nowUs + (issued ? ATTACK_RULES.chaseRepathUs : 1_000_000n),
+            nextChaseAtUs: nowUs + (issued ? ATTACK_RULES.chaseRepathUs :
+              capability.controller==="bot" ? ATTACK_RULES.botFailedRepathUs : ATTACK_RULES.humanFailedRepathUs),
           });
         }
         continue;
@@ -708,9 +713,11 @@ export const advanceCombat = spacetimedb.reducer(
     const projectiles = Array.from(ctx.db.projectile.matchId.filter(timer.matchId))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     let changedStructure = false;
+    let bodies: CombatBody[] | undefined;
     for (const row of projectiles) {
-      // Re-read bodies after each impact to avoid double-counting dead targets.
-      const bodies = combatBodies(timer.matchId);
+      // A projectile in free flight does not mutate collision bodies.
+      // Re-read only after a real impact, including lethal/splash damage.
+      bodies ??= combatBodies(timer.matchId);
       const output = advanceProjectile({
         x: row.x, y: row.y, vx: row.vx, vy: row.vy,
         sourceFaction: row.sourceFaction, damage: row.damage, splash: row.splash,
@@ -733,6 +740,7 @@ export const advanceCombat = spacetimedb.reducer(
         });
       }
       if (output.impact) {
+        bodies = undefined;
         for (const hit of output.impact.hits) {
           if (hit.entityType === "ship") {
             const vessel = ctx.db.ship.id.find(hit.id);

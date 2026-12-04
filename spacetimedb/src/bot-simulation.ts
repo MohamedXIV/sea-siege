@@ -22,7 +22,7 @@ import { purchaseShipRefit, alreadyInstalled, NO_SHIP_REFITS,
 import { validateRefitStation } from "./sim/ship-refit-station.ts";
 import { dispatchMovement, dispatchConstruction } from "./sim/world-command-dispatch.ts";
 import { dispatchAim, dispatchFire, type WeaponSource } from "./sim/combat-command-dispatch.ts";
-import { dispatchAttackOrder, type AttackableTarget } from "./sim/attack-order.ts";
+import { dispatchAttackOrder, isBotAttackStalled, type AttackableTarget } from "./sim/attack-order.ts";
 
 /**
  * One server-owned strategic scheduler per active match.
@@ -255,7 +255,15 @@ export const advanceBots = spacetimedb.reducer(
             const order = ctx.db.attackOrder.shipId.find(row.id);
             if (!order || order.matchId !== match.id ||
                 (order.targetType !== "ship" && order.targetType !== "structure")) return undefined;
-            return { targetType: order.targetType, targetId: order.targetId };
+            const target = visibleEnemies.find(e=>e.id===order.targetId && e.entityType===order.targetType);
+            const weapon = weaponDefinition(row.kind);
+            const hasRoute = Boolean(ctx.db.shipRoute.shipId.find(row.id));
+            const canEngage = Boolean(target && weapon &&
+              Math.hypot(row.x-target.position.x,row.y-target.position.y)<=Math.min(weapon.range,weapon.vision) &&
+              terrainLineOfSight({x:row.x,y:row.y},target.position,terrain,world.mapCells));
+            return { targetType: order.targetType, targetId: order.targetId,
+              stalled:isBotAttackStalled({nowUs,issuedAtUs:order.issuedAtUs,
+                lastFiredAtUs:row.lastFiredAtUs,hasRoute,canEngage}) };
           })(),
           harvestingMaterial: (() => {
             const order = ctx.db.materialHarvestOrder.shipId.find(row.id);

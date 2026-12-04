@@ -30,7 +30,7 @@ export type BotShip = Readonly<{ id: bigint; kind: ShipKind; position: Position;
   hp: number; turretAngleDeg: number; busy: boolean;
   harvestingMaterial?: AdvancedResourceKind;
   /** Own persistent attack order, never an opponent's private command. */
-  attackTarget?: Readonly<{ targetType: 'ship' | 'structure'; targetId: bigint }> }>;
+  attackTarget?: Readonly<{ targetType: 'ship' | 'structure'; targetId: bigint; stalled?: boolean }> }>;
 export type BotStructure = Readonly<{ id: bigint; kind: string; position: Position;
   complete: boolean; connected: boolean; queueLength: number }>;
 export type VisibleEnemy = Readonly<{ id: bigint; entityType: 'ship' | 'structure';
@@ -161,9 +161,12 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
     // Persistent combat owns chase, aim and fire. Do not spend a strategic
     // slot on an intent the authoritative adapter would discard.
     const active = ship.attackTarget;
-    if (active && liveEnemies.some(e =>
+    if (active && !active.stalled && liveEnemies.some(e =>
       e.id === active.targetId && e.entityType === active.targetType)) continue;
-    const target = liveEnemies.filter(e => distance(ship.position, e.position) > 0 &&
+    // Do not immediately select the same unreachable target again.
+    const alternatives = active?.stalled ? liveEnemies.filter(e =>
+      e.id !== active.targetId || e.entityType !== active.targetType) : liveEnemies;
+    const target = alternatives.filter(e => distance(ship.position, e.position) > 0 &&
       distance(ship.position, e.position) <=
       Math.min(weapon.range, weapon.vision) * rule.defenseRangeScale)
       .sort((a, b) => distance(ship.position, a.position) - distance(ship.position, b.position) ||
@@ -174,7 +177,7 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
       if (difficulty === 'hard' && placement) continue;
       // A visible but out-of-range hostile is pursued through the same
       // persistent attack order as a human right-click (approach + engage).
-      const approach = liveEnemies.filter(e => {
+      const approach = alternatives.filter(e => {
         const d = distance(ship.position, e.position);
         return d > Math.min(weapon.range, weapon.vision) * rule.defenseRangeScale &&
           d <= weapon.range * 3;
@@ -207,8 +210,12 @@ export function decideBot(obs: BotObservation, difficulty: BotDifficulty): BotDe
       ships.length >= STRATEGY_RULES.minimumRaidFleet) {
     for (const ship of ships) {
       if (!canAdd()) break;
-      if (usedShips.has(ship.id) || ship.busy || ship.kind === 'scout') continue;
-      const target = chooseRaidTarget(ship, liveEnemies, [...deposits, ...materials]);
+      if (usedShips.has(ship.id) || (ship.busy && !ship.attackTarget?.stalled) ||
+          ship.kind === 'scout') continue;
+      const active = ship.attackTarget;
+      const alternatives = active?.stalled ? liveEnemies.filter(e=>
+        e.id!==active.targetId || e.entityType!==active.targetType) : liveEnemies;
+      const target = chooseRaidTarget(ship, alternatives, [...deposits, ...materials]);
       if (target) emit({type:'attack',shipId:ship.id,
         targetType:target.entityType,targetId:target.id},ship.id);
     }

@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import { ConnectionId, TimeDuration } from "spacetimedb";
 import { createModuleTestHarness, TestAuth } from "spacetimedb/server/test-utils";
 import { performance } from "node:perf_hooks";
-import { env } from "node:process";
+import { env, stdout } from "node:process";
+import { setImmediate as yieldToWorker } from "node:timers/promises";
 import spacetimedb, * as moduleExports from "./index";
 import { generateDeterministicWorld } from "./sim/worldgen.ts";
 import { generateMaterialNodes } from "./sim/material-world.ts";
@@ -30,7 +31,7 @@ const bySlot = (a: { slot: number }, b: { slot: number }) => a.slot - b.slot;
  * seed/AI-only match reducer. The fixed cadence is a test scheduler, NOT
  * evidence of the standalone/cloud runtime's scheduling or wall-clock cost.
  */
-function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
+async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
   const test = createModuleTestHarness(spacetimedb, moduleExports);
   const host = TestAuth.fromJwtPayload(
     JSON.stringify({ iss: "https://test.sea-siege.invalid", sub: "bot-soak-host" }),
@@ -196,6 +197,9 @@ function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     if (finished || step === maxSteps || elapsedUs % 15_000_000n === 0n)
       samples.push(sample(step * STEP_MS));
     if (finished) break;
+    // Let Vitest process worker RPC without changing the deterministic clock
+    // or yielding inside a reducer transaction.
+    if (step % 100 === 0) await yieldToWorker();
   }
   const final = samples[samples.length - 1]!;
   expect(calls.bots).toBeGreaterThan(0);
@@ -211,7 +215,7 @@ function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     expect([...test.db.motionSchedule.matchId.filter(matchId)]).toHaveLength(0);
   }
   const sorted = [...botDurations].sort((a,b) => a-b);
-  console.log("BOT_SOAK", JSON.stringify({
+  stdout.write("BOT_SOAK " + JSON.stringify({
     seed: SEED, slots, botOnly, simulatedMs: final.elapsedMs, phase: final.phase,
     winner: final.winnerSlot, reason: final.reason, calls,
     wallMs: Math.round(performance.now() - begin),
@@ -219,23 +223,23 @@ function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number) {
     botMaxMs: sorted[sorted.length - 1] ?? 0,
     ships: final.ships.length, structures: final.structures.length,
     refits: final.refits, queues: final.queues, factions: final.factions,
-  }));
+  }) + "\n");
   return samples; // timings deliberately excluded from deterministic comparison
 }
 
-it("drives real eight-seat reducers for 15 simulated seconds with seven bots and one human seat", () => {
-  runMatch(8, false, SMOKE_MS);
+it("drives real eight-seat reducers for 15 simulated seconds with seven bots and one human seat", async () => {
+  await runMatch(8, false, SMOKE_MS);
 }, 60_000);
 
-it("replays an identity-free two-bot fixed-seed opening", () => {
-  expect(runMatch(2, true, SMOKE_MS)).toEqual(runMatch(2, true, SMOKE_MS));
+it("replays an identity-free two-bot fixed-seed opening", async () => {
+  expect(await runMatch(2, true, SMOKE_MS)).toEqual(await runMatch(2, true, SMOKE_MS));
 }, 60_000);
 
-it.skipIf(!fullSoak)("finishes and replays a full two-bot match with a bounded outcome", () => {
-  expect(runMatch(2, true, MATCH_RULES.durationMs))
-    .toEqual(runMatch(2, true, MATCH_RULES.durationMs));
+it.skipIf(!fullSoak)("finishes and replays a full two-bot match with a bounded outcome", async () => {
+  expect(await runMatch(2, true, MATCH_RULES.durationMs))
+    .toEqual(await runMatch(2, true, MATCH_RULES.durationMs));
 }, 300_000);
 
-it.skipIf(!fullSoak)("finishes a full one-human/seven-bot endurance match", () => {
-  runMatch(8, false, MATCH_RULES.durationMs);
+it.skipIf(!fullSoak)("finishes a full one-human/seven-bot endurance match", async () => {
+  await runMatch(8, false, MATCH_RULES.durationMs);
 }, 300_000);
