@@ -43,7 +43,13 @@ test('penalties never bypass blockers, force unreachable result or change human 
       cancelHarvest:()=>{},setRoute:r=>path=r.cellPath,updateShip:()=>{},ensureMotionTick:()=>{}});
   assert.ok(result.ok);return path;
  };
- assert.equal(run('human').length,30);assert.ok(run('bot').length>30);
+ // Diagonal detours may have the same waypoint count. Compare actual
+ // exposure rather than confusing the number of steps with distance.
+ const human=run('human'),bot=run('bot');
+ const exposure=path=>path.reduce((sum,index)=>sum+field(index%size,Math.floor(index/size)),0);
+ assert.equal(human.length,30);
+ assert.ok(human.every(index=>Math.floor(index/size)===19));
+ assert.ok(exposure(bot)<exposure(human));
 });
 test('cell occupancy preview is evaluated once per visited grid cell',()=>{
  const visited=new Set();
