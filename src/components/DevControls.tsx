@@ -1,3 +1,4 @@
+import { MATCH_CAPACITY, publicSlotOptions } from "../../spacetimedb/src/sim/capacity-policy";
 import { useState } from "react";
 import {
   Compass,
@@ -37,7 +38,7 @@ export function DevControls() {
     client,
   } = useSpacetime();
 
-  const [slots, setSlots] = useState<number>(2);
+  const [slots, setSlots] = useState<number>(MATCH_CAPACITY.minSlots);
   const [manualMatchId, setManualMatchId] = useState<string>("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [isActing, setIsActing] = useState(false);
@@ -405,10 +406,7 @@ export function DevControls() {
                 onChange={(e) => setSlots(Number(e.target.value))}
                 className="bg-slate-900 border border-border/60 rounded px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
               >
-                <option value={2}>2 Players (Duel)</option>
-                <option value={4}>4 Players</option>
-                <option value={6}>6 Players</option>
-                <option value={8}>8 Players (Full)</option>
+                {publicSlotOptions.map(count => <option key={count} value={count}>{count} factions{count === MATCH_CAPACITY.minSlots ? " (Duel)" : ""}</option>)}
               </select>
               <Button
                 onClick={handleCreate}

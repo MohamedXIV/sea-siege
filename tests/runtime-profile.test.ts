@@ -5,10 +5,11 @@ import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
 import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
 import { MATCH_RULES } from "../spacetimedb/src/sim/match-outcome.ts";
 import { LOBBY_RULES } from "../spacetimedb/src/sim/lobby-policy.ts";
+import { eightSeatDatabase, retentionCanaryDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
 const host="http://127.0.0.1:33017";
-const database="sea-siege-runtime-ci";
+const database=eightSeatDatabase;
 const reportDir=process.env.SEA_SIEGE_RUNTIME_REPORT_DIR;
 const profile=process.env.SEA_SIEGE_RUNTIME_PROFILE??"smoke";
 const mixed=["hard","normal","easy","hard","normal","easy","hard"];
@@ -43,6 +44,7 @@ type Client={conn:DbConnection;identity:string;token:string;counts:Record<string
   wire:Wire;errors:string[];connectMs:number;subscriptionMs:number};
 
 it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent matches",async()=>{
+  await publishIsolatedVariant("eight-seat");
   // Verify subscription coverage remains exactly the production client's.
   const source=readFileSync("src/network/spacetime-client.ts","utf8");
   expect(queries).toEqual([...source.matchAll(/"(SELECT \* FROM [a-z_]+)"/g)].map(m=>m[1]));
@@ -385,3 +387,82 @@ it.skipIf(!reportDir)("standalone scheduler + "+rosters.length+" real concurrent
     globalThis.WebSocket=NativeWS;
   }
 },full?LOBBY_RULES.idleTimeoutMs+90000:240000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("release capacity and isolated real retention canary",async()=>{
+  const conns:DbConnection[]=[];
+  let closing=false;
+  const errors:string[]=[];
+  async function connect(db:string,token?:string){
+    let id="",authToken="",applied=false;
+    const conn=DbConnection.builder().withUri(host).withDatabaseName(db).withToken(token)
+      .onConnect((_,identity,t)=>{id=identity.toHexString();authToken=t;})
+      .onConnectError((_,err)=>errors.push(String(err)))
+      .onDisconnect((_,err)=>{if(!closing)errors.push(String(err));}).build();
+    conns.push(conn);
+    await until(()=>!!id||errors.length>0,"canary connection");
+    expect(errors).toEqual([]);
+    conn.subscriptionBuilder().onApplied(()=>{applied=true;}).onError(()=>errors.push("canary subscription failed"))
+      .subscribe(queries);
+    await until(()=>applied||errors.length>0,"canary subscriptions");
+    expect(errors).toEqual([]);
+    return {conn,id,token:authToken};
+  }
+  const rows=(c:DbConnection,name:string):any[]=>Array.from((c.db as any)[name].iter());
+  const runtimeTables=["attack_order","ship_route","harvest_order","material_harvest_order","ship_refit",
+    "production_order","projectile","turret_aim","combat_impact","ship","structure","bot_controller",
+    "material_balance","material_node","salvage_node","world_chunk","world_spawn","world_config"];
+  const count=(id:bigint)=>runtimeTables.reduce((n,t)=>n+canarySql("SELECT match_id FROM "+t+" WHERE match_id = "+id)[0]!.length,0);
+  const state=(id:bigint)=>canarySql("SELECT status, deleted_rows FROM retention_progress WHERE match_id = "+id)[0]![0] as [string,number|string]|undefined;
+  try{
+    const release=await connect("sea-siege-runtime-ci");
+    for(const maxSlots of [1,5,6,8])await expect(release.conn.reducers.createMatch({maxSlots})).rejects.toThrow();
+    expect(rows(release.conn,"myMatches")).toEqual([]);
+    await release.conn.reducers.createMatch({maxSlots:4});
+    await until(()=>rows(release.conn,"myMatches").length===1,"release capacity 4");
+    expect(rows(release.conn,"myMatches")[0].maxSlots).toBe(4);
+    await release.conn.reducers.cancelLobby({matchId:rows(release.conn,"myMatches")[0].id});
+    await publishIsolatedVariant("retention-canary");
+    const owner=await connect(retentionCanaryDatabase), outsider=await connect(retentionCanaryDatabase);
+    await owner.conn.reducers.createMatch({maxSlots:4});
+    await until(()=>rows(owner.conn,"myMatches").length===1,"canary match");
+    const id=rows(owner.conn,"myMatches")[0].id as bigint;
+    for(let i=0;i<3;i++)await owner.conn.reducers.addBot({matchId:id,difficulty:"normal"});
+    await expect(owner.conn.reducers.addBot({matchId:id,difficulty:"normal"})).rejects.toThrow();
+    await expect(outsider.conn.reducers.joinMatch({matchId:id})).rejects.toThrow();
+    await owner.conn.reducers.startMatch({matchId:id});
+    await until(()=>rows(owner.conn,"myMatches").some(r=>r.id===id&&r.phase==="finished"),"canary deadline",20000);
+    await until(()=>rows(owner.conn,"myCompletedStandings").length===4,"four final standings");
+    const durable=rows(owner.conn,"myCompletedStandings");
+    expect(state(id)?.[0]).toBe("queued");
+    const before=count(id);
+    expect(before).toBeGreaterThan(0);
+    await owner.conn.reducers.createMatch({maxSlots:2});
+    await until(()=>rows(owner.conn,"myMatches").length===2,"independent new lobby");
+    const other=rows(owner.conn,"myMatches").find(r=>r.id!==id).id as bigint;
+    const otherBefore=count(other);
+    await until(()=>state(id)?.[0]==="complete","actual scheduled compaction",30000);
+    expect(count(id)).toBe(0);
+    expect(Number(state(id)?.[1])).toBe(before);
+    expect(count(other)).toBe(otherBefore);
+    expect(rows(owner.conn,"myCompletedStandings")).toEqual(durable);
+    expect(rows(outsider.conn,"myMatches")).toEqual([]);
+    expect(rows(outsider.conn,"myCompletedStandings")).toEqual([]);
+    const reload=await connect(retentionCanaryDatabase,owner.token);
+    expect(reload.id).toBe(owner.id);
+    expect(rows(reload.conn,"myCompletedStandings")).toEqual(durable);
+    expect(rows(reload.conn,"myMatches").some(r=>r.id===id&&r.phase==="finished")).toBe(true);
+    await owner.conn.reducers.cancelLobby({matchId:other});
+    await until(()=>state(other)?.[0]==="complete","actual cancelled-lobby compaction",30000);
+    expect(count(other)).toBe(0);
+    expect(Number(state(other)?.[1])).toBe(otherBefore);
+    expect(rows(owner.conn,"myMatches").some(r=>r.id===other&&r.phase==="cancelled")).toBe(true);
+    expect(rows(owner.conn,"myCompletedStandings")).toEqual(durable);
+    expect(errors).toEqual([]);
+    const report={capacity:4,graceMs:8000,matchDurationMs:10000,finishedRowsBefore:before,
+      finishedRowsAfter:0,cancelledRowsBefore:otherBefore,cancelledRowsAfter:0,standings:durable.length,
+      outsiderDenied:true,historyReloaded:true};
+    writeFileSync(reportDir+"/retention-canary.json",JSON.stringify(report,null,2)+"\n");
+    console.log("REAL_RETENTION_CANARY "+JSON.stringify(report));
+  }finally{closing=true;for(const c of conns)c.disconnect();}
+},180000);

@@ -1,5 +1,6 @@
 import { expect,it } from "vitest";
 import { readFileSync,writeFileSync } from "node:fs";
+import { eightSeatDatabase, publishIsolatedVariant } from "./isolated-runtime-module";
 import { DbConnection } from "../src/module_bindings";
 import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
 import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
@@ -8,7 +9,7 @@ import { prepareNavigationBlocker } from "../spacetimedb/src/sim/collision.ts";
 
 const reportDir=process.env.SEA_SIEGE_RUNTIME_REPORT_DIR;
 const order=process.env.SEA_SIEGE_SUBSCRIPTION_ORDER;
-const URL="http://127.0.0.1:33017",DATABASE="sea-siege-runtime-ci";
+const URL="http://127.0.0.1:33017",DATABASE=eightSeatDatabase;
 const profile=process.env.SEA_SIEGE_SUBSCRIPTION_PROFILE??"single";
 if(!["single","fanout","active"].includes(profile))throw Error("Unknown subscription profile "+profile);
 const active=profile==="active";
@@ -46,6 +47,7 @@ async function until(predicate:()=>boolean,label:string,timeout=30000){
 
 it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossover "+order,async()=>{
  expect(["ABBA","BAAB"]).toContain(order);
+ await publishIsolatedVariant("eight-seat");
  const all=[...readFileSync("src/network/spacetime-client.ts","utf8").matchAll(/"(SELECT \* FROM [a-z_]+)"/g)].map(m=>m[1]!);
  expect(new Set(all).size).toBe(19);
  expect(all).toHaveLength(19);

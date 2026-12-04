@@ -4,6 +4,8 @@ import { createModuleTestHarness, TestAuth } from "spacetimedb/server/test-utils
 import spacetimedb, * as moduleExports from "./index";
 import { generateDeterministicWorld } from "./sim/worldgen.ts";
 import { LOBBY_RULES } from "./sim/lobby-policy.ts";
+import { createEngineMatch } from "./match-creation.ts";
+import { MATCH_CAPACITY } from "./sim/capacity-policy.ts";
 
 const auth = (subject: string, connectionId: bigint) =>
   TestAuth.fromJwtPayload(
@@ -11,11 +13,12 @@ const auth = (subject: string, connectionId: bigint) =>
     new ConnectionId(connectionId)
   );
 
-it("accepts only 2-8 slots and rolls back invalid creation", () => {
+it("enforces launch capacity at the public reducer and rolls back invalid creation", () => {
   const test = createModuleTestHarness(spacetimedb, moduleExports);
   const alice = auth("alice", 1n);
-  expect(() => test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 1 })))
-    .toThrow("2–8");
+  for (const maxSlots of [1, 5, 6, 8, 9])
+    expect(() => test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots })))
+      .toThrow("2–4");
   expect(test.db.match.count()).toBe(0n);
 
   test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 2 }));
@@ -76,7 +79,7 @@ it("persists consistent seeded terrain and assigns guest to another valid spawn"
   const test = createModuleTestHarness(spacetimedb, moduleExports);
   const alice = auth("alice", 1n);
   const bob = auth("bob", 2n);
-  test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 6 }));
+  test.withReducerTx(alice, ctx => createEngineMatch(ctx, 6));
   const matchId = [...test.db.match.iter()][0]!.id;
   const config = test.db.worldConfig.matchId.find(matchId)!;
   expect(config.seed).toBeGreaterThanOrEqual(0);
@@ -1371,7 +1374,7 @@ it("finalizing the match cancels all strategic bots and preserves the outcome", 
 it("one human can own a real eight-faction lobby with seven identity-free strategic bots", () => {
   const test = createModuleTestHarness(spacetimedb, moduleExports);
   const host = auth("host", 1n);
-  test.withReducerTx(host, ctx => moduleExports.createMatch(ctx, { maxSlots: 8 }));
+  test.withReducerTx(host, ctx => createEngineMatch(ctx, MATCH_CAPACITY.engineMaxSlots));
   const matchId = [...test.db.match.iter()][0]!.id;
   for (let i = 0; i < 7; i++) {
     const difficulty = (["easy", "normal", "hard"] as const)[i % 3]!;
@@ -2533,4 +2536,24 @@ it("host cancellation and starting a lobby disarm only their own timers", () => 
   expect(test.db.lobbyExpiry.count()).toBe(1n);
   expect(moduleExports.myCompletedStandings(test.viewContext(host))).toEqual([]);
   expect(() => test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: cancelled }))).toThrow("Lobby unavailable");
+});
+
+
+it("supports four total human/bot factions and preserves existing engine-size lobbies",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth("cap-host",1801n),guest=auth("cap-guest",1802n),outsider=auth("cap-outsider",1803n);
+  test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:MATCH_CAPACITY.publicMaxSlots}));
+  const id=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(guest,ctx=>moduleExports.joinMatch(ctx,{matchId:id}));
+  for(let i=0;i<2;i++)test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId:id,difficulty:"normal"}));
+  expect([...test.db.factionState.matchId.filter(id)]).toHaveLength(4);
+  expect(()=>test.withReducerTx(outsider,ctx=>moduleExports.joinMatch(ctx,{matchId:id}))).toThrow();
+  expect(()=>test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId:id,difficulty:"normal"}))).toThrow();
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId:id}));
+  expect(test.db.match.id.find(id)?.phase).toBe("active");
+  test.withReducerTx(host,ctx=>createEngineMatch(ctx,MATCH_CAPACITY.engineMaxSlots));
+  const legacy=[...test.db.match.iter()].find(row=>row.id!==id)!;
+  test.withReducerTx(guest,ctx=>moduleExports.joinMatch(ctx,{matchId:legacy.id}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId:legacy.id}));
+  expect(test.db.match.id.find(legacy.id)?.maxSlots).toBe(8);
 });

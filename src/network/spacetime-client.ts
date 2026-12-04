@@ -1,3 +1,4 @@
+import { MATCH_CAPACITY, validMatchCapacity } from "../../spacetimedb/src/sim/capacity-policy";
 import {
   DbConnection,
   type SubscriptionHandle,
@@ -607,7 +608,8 @@ export class SpacetimeClient {
   }
 
   // Authoritative Reducer Actions
-  async createMatch(maxSlots = 2): Promise<void> {
+  async createMatch(maxSlots: number = MATCH_CAPACITY.minSlots): Promise<void> {
+    if (!validMatchCapacity(maxSlots)) throw new Error(`Matches support ${MATCH_CAPACITY.minSlots}–${MATCH_CAPACITY.publicMaxSlots} total factions`);
     if (!this.conn || this.status !== "connected") {
       throw new Error("Cannot create match: not connected to SpacetimeDB");
     }

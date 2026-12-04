@@ -6,6 +6,7 @@ import { env, stdout } from "node:process";
 import { setImmediate as yieldToWorker } from "node:timers/promises";
 import spacetimedb, * as moduleExports from "./index";
 import { generateDeterministicWorld } from "./sim/worldgen.ts";
+import { createEngineMatch } from "./match-creation.ts";
 import { generateMaterialNodes } from "./sim/material-world.ts";
 import { deriveBotSeed } from "./sim/bot-seats.ts";
 import { BOT_RULES, type BotDifficulty } from "./sim/bot-policy.ts";
@@ -60,7 +61,7 @@ async function runMatch(slots: 2 | 8, botOnly: boolean, durationMs: number, opti
   const initialDelta = FIXED_START_US - initialUs;
   expect(initialDelta >= 0n).toBe(true);
   test.clock.advance(TimeDuration.fromMillis(Number((initialDelta + 999n) / 1000n)));
-  test.withReducerTx(host, ctx => moduleExports.createMatch(ctx, { maxSlots: slots }));
+  test.withReducerTx(host, ctx => createEngineMatch(ctx, slots));
   const lobby = [...test.db.match.iter()][0]!;
   const matchId = lobby.id;
   const seeded = generateDeterministicWorld(seed, slots);
