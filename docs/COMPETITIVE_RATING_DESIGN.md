@@ -43,3 +43,6 @@ See [LEADERBOARD_CANDIDATE.md](LEADERBOARD_CANDIDATE.md) for composite qualifica
 Leaderboard CI correction: composite prefix returned empty in harness; dedicated single-column scoped/qualified scan key with explicit bounds replaces it (see LEADERBOARD_CANDIDATE.md). No runtime proof yet.
 
 Leaderboard regression resolved in portable datastore harness: verified code ef1e7b5, 47513450000 green (264 unit/118 DB/4 selected endurance). Vitest-only shared locked SDK source graph, original WASM, upstream class-field semantics. Independent string/numeric reproduction passes; real Standalone proof still pending. See LEADERBOARD_CANDIDATE.md for focused probe command and limitations.
+
+## Skill-based matchmaking candidate
+See [SKILL_MATCHMAKING_CANDIDATE.md](SKILL_MATCHMAKING_CANDIDATE.md). Pure bounded deterministic mutual selection, finite age expansion hint, explicit budget exhaustion and server-fact inputs only. No production integration. Actual prior standalone gate verified (see LEADERBOARD_CANDIDATE.md); public rating/season/privacy and trusted ranked/outbox policy remain open.
