@@ -5,6 +5,7 @@ import spacetimedb, {
   ship, matchMember, factionState,
 } from "./schema.ts";
 import { deadlineMicroseconds } from "./sim/match-outcome.ts";
+import { captureCompetitiveStart } from "./competitive-eligibility.ts";
 import { MATCH_CAPACITY, validMatchCapacity } from "./sim/capacity-policy.ts";
 import { createEngineMatch, seatHumanPlayer } from "./match-creation.ts";
 import { admitLobbyCreation, admitMatchStart, requireAdmissionOpen } from "./match-admission.ts";
@@ -64,6 +65,8 @@ export const joinMatch = spacetimedb.reducer(
     for (const member of ctx.db.matchMember.matchId.filter(matchId)) {
       if (member.identity.isEqual(ctx.sender)) return; // reconnect / idempotent join
     }
+    if (ctx.db.matchOrigin.matchId.find(matchId)?.source === "ranked_matchmaking")
+      throw new SenderError("Ranked roster is locked");
     requireAdmissionOpen(ctx);
     const slot = Array.from({ length: lobby.maxSlots }, (_, index) => index).find(index => !occupied.has(index));
     if (slot === undefined) throw new SenderError("Lobby full");
@@ -84,6 +87,7 @@ export const startMatch = spacetimedb.reducer(
     admitMatchStart(ctx);
     disarmLobbyExpiry(ctx, matchId);
     const startUs = ctx.timestamp.microsSinceUnixEpoch;
+    captureCompetitiveStart(ctx, matchId, startUs);
     ctx.db.match.id.update({ ...lobby, phase: "active", startedAtUs: startUs });
     const deadlineUs = deadlineMicroseconds(startUs);
     ctx.db.matchDeadline.insert({
@@ -719,6 +723,11 @@ export {
   retryMatchmaking,
   myMatchmakingTickets,
 } from "./matchmaking.ts";
+
+export { getMyMatchPlacements } from "./match-placements.ts";
+
+// Internal scheduled candidate delivery; public ranked enrollment remains disabled.
+export { runRankedQueueWake, runRankedSettlementWake, runRankedApplyWake } from "./ranked-runtime.ts";
 
 export { requestFriend, acceptFriend, removeFriend, blockPlayer, unblockPlayer } from "./social-relationships.ts";
 export { mySocialRelationships, mySocialBlocks } from "./social-views.ts";

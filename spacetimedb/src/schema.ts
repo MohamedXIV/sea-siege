@@ -683,6 +683,158 @@ export const partyQueueSeat=table({name:"party_queue_seat"},{
   ticketId:t.u64().primaryKey(),partyId:t.u64().index("btree"),
 });
 
+/** First observed elimination per faction, retained as result evidence.
+ * Batch ordinal groups eliminations reconciled in the same combat invocation. */
+export const factionElimination = table(
+  { name: "faction_elimination" },
+  {
+    factionId: t.u64().primaryKey(),
+    matchId: t.u64().index("btree"),
+    slot: t.u32(),
+    batch: t.u32(),
+    observedAtUs: t.i64(),
+  },
+);
+
+export const placementEntry = t.object("FactionPlacementEntry", {
+  slot: t.u32(),
+  rank: t.u32(),
+});
+
+/** Exactly one durable placement outcome per newly finished match.
+ * Incomplete evidence is explicit; never invent legacy elimination order. */
+export const matchPlacement = table(
+  { name: "match_placement" },
+  {
+    matchId: t.u64().primaryKey(),
+    version: t.string(),
+    complete: t.bool(),
+    reason: t.string(),
+    entries: t.array(placementEntry),
+  },
+);
+
+/** Immutable start roster; zero IDs represent absent member/account. */
+const competitiveRosterEntry = t.object("CompetitiveRosterEntry", {
+  factionId: t.u64(), slot: t.u32(), controller: t.string(),
+  memberId: t.u64(), accountId: t.u64(),
+});
+export const competitiveStart = table(
+  { name: "competitive_start" },
+  {
+    matchId: t.u64().primaryKey(), startedAtUs: t.i64(),
+    origin: t.string(), policyVersion: t.string(), placementVersion: t.string(),
+    seasonId: t.string(), algorithmVersion: t.string(),
+    rosterValid: t.bool(), entries: t.array(competitiveRosterEntry),
+  },
+);
+/** Terminal denial evidence, not permission to rate. */
+export const competitiveAssessment = table(
+  { name: "competitive_assessment" },
+  { matchId: t.u64().primaryKey(), policyVersion: t.string(), eligible: t.bool(), reasons: t.array(t.string()) },
+);
+
+/** Candidate ledger storage only. No registered writer or enabled policy.
+ * Unique match ID prevents re-rating in a different season/version. */
+const ratingTransfer = t.object("RatingTransfer", {
+  accountId: t.u64(), rank: t.u32(),
+  before: t.i32(), delta: t.i32(), after: t.i32(),
+  beforeMatches: t.u32(), afterMatches: t.u32(), previousMatchId: t.u64(),
+});
+export const ratingEvent = table(
+  { name: "rating_event" },
+  {
+    matchId: t.u64().primaryKey(), scopeKey: t.string().index("btree"),
+    seasonId: t.string(), algorithmVersion: t.string(),
+    startedAtUs: t.i64(), endedAtUs: t.i64(), appliedAtUs: t.i64(),
+    transfers: t.array(ratingTransfer),
+  },
+);
+/** Mutable derived snapshot, never a client-submitted score. */
+export const playerRating = table(
+  { name: "player_rating" },
+  {
+    snapshotKey: t.string().primaryKey(), scopeKey: t.string().index("btree"),
+    seasonId: t.string(), algorithmVersion: t.string(), accountId: t.u64(),
+    rating: t.i32(), ratedMatches: t.u32(), lastMatchId: t.u64(),
+    leaderboardQualified: t.bool(),
+    orderKey: t.string().unique(),
+    leaderboardScanKey: t.string().index("btree"),
+  },
+);
+
+/** Isolated ranked integration storage. No registered writer or default
+ * policy/verification rows. Verification fixtures are NOT an auth provider. */
+export const rankedPilotPolicy = table(
+  { name: "ranked_pilot_policy" },
+  { id: t.u32().primaryKey(), seasonId: t.string(), policyVersion: t.string(),
+    algorithmVersion: t.string(), phase: t.string(), startsAtUs: t.i64(), endsAtUs: t.i64() },
+);
+export const rankedVerification = table(
+  { name: "ranked_verification" },
+  { accountId: t.u64().primaryKey(), identity: t.identity(), verified: t.bool() },
+);
+/** Only live queue rows; terminal assignment history lives in rankedAssignment. */
+export const rankedQueueTicket = table(
+  { name: "ranked_queue_ticket" },
+  { id: t.u64().primaryKey().autoInc(), accountId: t.u64().unique(), identity: t.identity().unique(),
+    scopeKey: t.string(), policyVersion: t.string(), rating: t.i32(),
+    minSlots: t.u32(), maxSlots: t.u32(), createdAtUs: t.i64(), expiresAtUs: t.i64() },
+);
+const rankedAssignmentEntry = t.object("RankedAssignmentEntry", {
+  accountId: t.u64(), ticketId: t.u64(), slot: t.u32(), memberId: t.u64(), factionId: t.u64(),
+  minSlots: t.u32(), maxSlots: t.u32(), rating: t.i32(),
+});
+export const rankedAssignment = table(
+  { name: "ranked_assignment" },
+  { matchId: t.u64().primaryKey(), seasonId: t.string(), scopeKey: t.string(),
+    policyVersion: t.string(), algorithmVersion: t.string(), assignedAtUs: t.i64(),
+    disposition: t.string(), entries: t.array(rankedAssignmentEntry) },
+);
+/** Account-wide, not season-specific. No time-based unlock. */
+export const rankedAccountLock = table(
+  { name: "ranked_account_lock" },
+  { accountId: t.u64().primaryKey(), matchId: t.u64().index("btree"), ticketId: t.u64() },
+);
+
+/** Separate new-version candidate evidence. Never grants authority to the
+ * permanently disabled competitive-evidence-v1 record. */
+export const rankedStartCandidate = table(
+  { name: "ranked_start_candidate" },
+  { matchId: t.u64().primaryKey(), assignedAtUs: t.i64(), startedAtUs: t.i64(),
+    seasonId: t.string(), scopeKey: t.string(), policyVersion: t.string(),
+    algorithmVersion: t.string(), placementVersion: t.string(),
+    entries: t.array(rankedAssignmentEntry) },
+);
+const rankedOutboxPlacement = t.object("RankedOutboxPlacement", { accountId: t.u64(), rank: t.u32() });
+/** Frozen input and mutable delivery metadata. Internal event-driven wakes;
+ * no public ranked admission. Terminal rows retain a non-due sentinel. */
+export const rankedRatingOutbox = table(
+  { name: "ranked_rating_outbox" },
+  { matchId: t.u64().primaryKey(), seasonId: t.string(), scopeKey: t.string(),
+    policyVersion: t.string(), algorithmVersion: t.string(), assignedAtUs: t.i64(),
+    startedAtUs: t.i64(), endedAtUs: t.i64(), placements: t.array(rankedOutboxPlacement),
+    state: t.string(), attempts: t.u32(), generation: t.u32(),
+    dueAtUs: t.i64().index("btree"), reason: t.string() },
+);
+
+/** Event-driven candidate wakes; no periodic sweep or public enrollment. */
+export const rankedQueueWake = table(
+  { name: "ranked_queue_wake" },
+  { scheduledId: t.u64().primaryKey().autoInc(), singleton: t.u32().unique(),
+    dueAtUs: t.i64(), scheduledAt: t.scheduleAt() },
+);
+export const rankedSettlementWake = table(
+  { name: "ranked_settlement_wake" },
+  { scheduledId: t.u64().primaryKey().autoInc(), matchId: t.u64().unique(),
+    dueAtUs: t.i64(), scheduledAt: t.scheduleAt() },
+);
+export const rankedApplyWake = table(
+  { name: "ranked_apply_wake" },
+  { scheduledId: t.u64().primaryKey().autoInc(), matchId: t.u64().unique(),
+    generation: t.u32(), dueAtUs: t.i64(), scheduledAt: t.scheduleAt() },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -698,5 +850,10 @@ const spacetimedb = schema({
   chatControl, moderationOperator, chatMute, chatMessage, chatExpiry, chatReport, chatSanction,
   socialNotification, partyControl, socialParty, partyMember, partyInvite, partyExpiry, partyInviteExpiry,
   partyQueueBundle, partyQueueSeat,
+  factionElimination, matchPlacement, competitiveStart, competitiveAssessment,
+  ratingEvent, playerRating,
+  rankedPilotPolicy, rankedVerification, rankedQueueTicket, rankedAssignment, rankedAccountLock,
+  rankedStartCandidate, rankedRatingOutbox,
+  rankedQueueWake, rankedSettlementWake, rankedApplyWake,
 });
 export default spacetimedb;
