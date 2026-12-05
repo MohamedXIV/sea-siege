@@ -813,6 +813,13 @@ export const advanceCombat = spacetimedb.reducer(
     // cores. Preserve end-of-projectile-batch reconciliation on topology loss.
     if(lostSurface)reconcileSupport(timer.matchId);
     if(lostCore)reconcileEliminations(timer.matchId);
+    // Core loss can close the match in this very transaction. Do not let
+    // the pre-impact cannon snapshot or remaining-work calculation retain
+    // its periodic combat timer after the authoritative terminal snapshot.
+    if(ctx.db.match.id.find(timer.matchId)?.phase!=="active"){
+      ctx.db.combatSchedule.scheduledId.delete(timer.scheduledId);
+      return;
+    }
     const remaining = Array.from(ctx.db.projectile.matchId.filter(timer.matchId)).length;
     const pendingAim = Array.from(ctx.db.turretAim.matchId.filter(timer.matchId)).length;
     const pendingAttacks = Array.from(ctx.db.attackOrder.matchId.filter(timer.matchId)).length;
