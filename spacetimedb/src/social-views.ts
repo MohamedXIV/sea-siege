@@ -42,7 +42,7 @@ export const mySocialBlocks=spacetimedb.view({name:"my_social_blocks",public:tru
   return result.sort((a,b)=>a.blockId<b.blockId?-1:a.blockId>b.blockId?1:0);
 });
 
-const friendPresenceRow=t.row("MyFriendPresence",{accountId:t.u64().primaryKey(),online:t.bool()});
+const friendPresenceRow=t.row("FriendPresenceProjection",{accountId:t.u64().primaryKey(),online:t.bool()});
 /** Accepted friends only. Online means at least one retained opt-in lease,
  * not transport truth. Expiry is eventually consistent if scheduler delayed. */
 export const myFriendPresence=spacetimedb.view({name:"my_friend_presence",public:true},t.array(friendPresenceRow),ctx=>{
