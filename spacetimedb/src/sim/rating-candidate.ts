@@ -1,6 +1,6 @@
 /**
- * #74 experimental rating math only. No reducer, schema, matchmaking or
- * production client imports this module. Parameters and placement policy
+ * #74 experimental rating math. Only the unregistered candidate ledger
+ * and tests consume this math; no live rating reducer. Parameters and placement policy
  * require owner approval. Integer centipoints; same pre-match snapshot for
  * every pair; fixed K shared by all players so pair deltas conserve points.
  */

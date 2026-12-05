@@ -645,6 +645,33 @@ export const competitiveAssessment = table(
   { matchId: t.u64().primaryKey(), policyVersion: t.string(), eligible: t.bool(), reasons: t.array(t.string()) },
 );
 
+/** Candidate ledger storage only. No registered writer or enabled policy.
+ * Unique match ID prevents re-rating in a different season/version. */
+const ratingTransfer = t.object("RatingTransfer", {
+  accountId: t.u64(), rank: t.u32(),
+  before: t.i32(), delta: t.i32(), after: t.i32(),
+  beforeMatches: t.u32(), afterMatches: t.u32(), previousMatchId: t.u64(),
+});
+export const ratingEvent = table(
+  { name: "rating_event" },
+  {
+    matchId: t.u64().primaryKey(), scopeKey: t.string().index("btree"),
+    seasonId: t.string(), algorithmVersion: t.string(),
+    startedAtUs: t.i64(), endedAtUs: t.i64(), appliedAtUs: t.i64(),
+    transfers: t.array(ratingTransfer),
+  },
+);
+/** Mutable derived snapshot, never a client-submitted score. */
+export const playerRating = table(
+  { name: "player_rating" },
+  {
+    snapshotKey: t.string().primaryKey(), scopeKey: t.string().index("btree"),
+    seasonId: t.string(), algorithmVersion: t.string(), accountId: t.u64(),
+    rating: t.i32(), ratedMatches: t.u32(), lastMatchId: t.u64(),
+    orderKey: t.string().unique(),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -657,5 +684,6 @@ const spacetimedb = schema({
   matchmakingTicket, matchmakingTicketExpiry, matchmakingRetry,
   recentPlayerResults, recentMatchmakingTickets, matchOrigin,
   factionElimination, matchPlacement, competitiveStart, competitiveAssessment,
+  ratingEvent, playerRating,
 });
 export default spacetimedb;

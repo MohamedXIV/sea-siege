@@ -728,10 +728,13 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     expect(canarySql("SELECT origin, season_id, algorithm_version FROM competitive_start WHERE match_id = "+matchId)[0]).toEqual(frozen);
     expect(canarySql("SELECT eligible FROM competitive_assessment WHERE match_id = "+matchId)[0]).toEqual([[false]]);
     console.log("REAL_COMPETITIVE_EVIDENCE: start snapshot and disabled terminal assessment survived compaction");
+    expect(canarySql("SELECT match_id FROM rating_event")[0]).toEqual([]);
+    expect(canarySql("SELECT account_id FROM player_rating")[0]).toEqual([]);
+    console.log("REAL_RATING_DISABLED: casual finish and compaction did not write rating tables");
 
     // Raw private stats/results tables must deny direct SQL reads for guests and registered players alike.
     for(const token of [guest.token,playerA.token]){
-      for(const table of ["player_match_result","player_stats","recent_player_results","faction_elimination","match_placement","competitive_start","competitive_assessment"]){
+      for(const table of ["player_match_result","player_stats","recent_player_results","faction_elimination","match_placement","competitive_start","competitive_assessment","rating_event","player_rating"]){
         const forbidden=await fetch(host+"/v1/database/"+retentionCanaryDatabase+"/sql",{
           method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
           body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
