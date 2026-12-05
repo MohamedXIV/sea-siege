@@ -1,5 +1,7 @@
 # Sea Siege — Implementation Status
 
+> **2026-12-05 #74 bounded leaderboard candidate:** ledger d58baea passed Gameplay (260 unit/114 DB). Added private composite index, qualified keyset page and own read candidate; [contract](./LEADERBOARD_CANDIDATE.md). No public API or ranked; exact CI and real local probe pending.
+
 > **2026-12-05 #74 isolated rating ledger:** a4a27a8 Gameplay green (255 unit, 110 DB). Candidate private rating event/snapshot schema, transaction primitive reachable only in harness and pure planner; [contract](./RATING_LEDGER_CANDIDATE.md). No production rating caller, new CI pending. Ranked disabled.
 
 > **2026-12-05 #74 competitive evidence candidate:** #85 placements head 7d0b31d passed Gameplay 47503070278. New private frozen start roster and terminal denial assessment, [contract](./COMPETITIVE_ELIGIBILITY.md). Ranked remains hard disabled; exact-head CI pending. No merge/cloud publish.

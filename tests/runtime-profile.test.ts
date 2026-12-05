@@ -9,7 +9,7 @@ import { LOBBY_RULES } from "../spacetimedb/src/sim/lobby-policy.ts";
 import { ADMISSION_RULES } from "../spacetimedb/src/sim/admission-policy.ts";
 import { MATCH_CAPACITY } from "../spacetimedb/src/sim/capacity-policy.ts";
 import { PROFILE_ABUSE_LIMITS } from "../spacetimedb/src/sim/profile-policy.ts";
-import { eightSeatDatabase, retentionCanaryDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
+import { eightSeatDatabase, retentionCanaryDatabase, leaderboardProbeDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
 const host="http://127.0.0.1:33017";
@@ -859,4 +859,13 @@ it.skipIf(!reportDir||profile!=="smoke")("real matchmaking ticket lifecycle and 
     ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
     closing=true;for(const c of conns)c.disconnect();
   }
+},90000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real isolated leaderboard B-tree range probe",async()=>{
+  await publishIsolatedVariant("leaderboard-probe");
+  // Inspect seeded rows only on the dedicated fresh local database.
+  expect(canarySql("SELECT account_id FROM player_rating",leaderboardProbeDatabase)[0]).toHaveLength(205);
+  expect(canarySql("SELECT rating FROM player_rating WHERE snapshot_key = 'pilot:normalized-pairwise-elo-v0:0000000000000004'",leaderboardProbeDatabase)[0]).toEqual([[170000]]);
+  console.log("REAL_LEADERBOARD_PROBE: isolated init committed ordered cursor assertions and fixture update");
 },90000);

@@ -49,3 +49,6 @@ PR #84 branch feat/matchmaking-tickets only; parent #69/#82/#83 untouched. See m
 
 ## #74 isolated rating ledger candidate (current)
 #a4a27a8 exact Gameplay 47503777894 green (255 unit/110 DB/4 endurance). Same #85 branch now includes private rating_event/player_rating tables, pure planner and unregistered harness-only transaction primitive; see RATING_LEDGER_CANDIDATE.md. No production imports/writes or active season. Exact new CI pending. Next bounded indexed leaderboard read investigation (verify actual Standalone index range; no public page or fake entries until policy review), then reviewed eligibility/outbox integration. Real Standalone smoke from #84/#85 remains a gate. No merge/deploy.
+
+## #74 bounded leaderboard candidate (current)
+#85 ledger d58baea Gameplay 47504737254 green (260 unit/114 DB/4 endurance). Composite qualification+scope B-tree, bounded keyset read and own identity-bound read helpers, all unregistered. See LEADERBOARD_CANDIDATE.md. Pure/harness tests and separate local Standalone init probe authored. Exact CI and actual runtime gate pending; no public ranked/rating/leaderboard, merge or deploy. Next reviewed policy + trusted ranked creation/outbox/real integration, not arbitrary flag flip. Previous release and migration/storage gates unchanged.

@@ -3,7 +3,8 @@ import { ConnectionId,TimeDuration } from "spacetimedb";
 import { createModuleTestHarness,TestAuth } from "spacetimedb/server/test-utils";
 import spacetimedb,* as mod from "./index";
 import {applyRatingLedgerCandidate} from "./rating-ledger-candidate.ts";
-import {scopedRatingOrderKey,ratingSnapshotKey} from "./sim/rating-ledger-policy.ts";
+import {scopedRatingOrderKey,ratingSnapshotKey,LEADERBOARD_CANDIDATE} from "./sim/rating-ledger-policy.ts";
+import {readLeaderboardCandidate,readMyRatingCandidate} from "./leaderboard-candidate.ts";
 import {MATCH_RULES} from "./sim/match-outcome.ts";
 
 function setup(){
@@ -75,4 +76,30 @@ it("real casual finish never calls candidate writer, even with all registered pa
   expect(test.db.competitiveAssessment.matchId.find(id)?.eligible).toBe(false);
   expect(test.db.ratingEvent.count()).toBe(0n);
   expect(test.db.playerRating.count()).toBe(0n);
+});
+
+
+it("qualifies only after candidate placement threshold; own lookup is identity bound",()=>{
+  const {test,internal,players,ids,apply,input}=setup();
+  const mine=(who:typeof players[number],seasonId="test_pilot")=>test.withReducerTx(who,ctx=>readMyRatingCandidate(ctx,seasonId));
+  const page=()=>test.withReducerTx(internal,ctx=>readLeaderboardCandidate(ctx,{seasonId:"test_pilot",limit:2}));
+  expect(mine(players[0]!)).toBeNull();
+  expect(page()).toEqual({entries:[],nextCursor:null});
+  for(let i=1;i<LEADERBOARD_CANDIDATE.placementMatches;i++)apply(input(200n+BigInt(i)));
+  expect(mine(players[0]!)?.provisional).toBe(true);
+  expect(page().entries).toEqual([]);
+  apply(input(300n));
+  expect(mine(players[0]!)?.provisional).toBe(false);
+  expect(mine(players[0]!)?.ratedMatches).toBe(10);
+  expect(mine(players[1]!)?.rating).not.toBe(mine(players[0]!)?.rating);
+  expect(mine(players[0]!,"other")).toBeNull();
+  expect(mine(internal)).toBeNull();
+  const guest=TestAuth.fromJwtPayload(JSON.stringify({iss:"https://ledger.test.invalid",sub:"guest"}),new ConnectionId(7999n));
+  expect(mine(guest)).toBeNull();
+  const first=page();
+  expect(first.entries.map(r=>r.accountId)).toEqual(ids.slice(0,2));
+  expect(first.nextCursor).not.toBeNull();
+  const second=test.withReducerTx(internal,ctx=>readLeaderboardCandidate(ctx,{seasonId:"test_pilot",limit:2,cursor:first.nextCursor!}));
+  expect(second.entries.map(r=>r.accountId)).toEqual(ids.slice(2));
+  expect(second.nextCursor).toBeNull();
 });

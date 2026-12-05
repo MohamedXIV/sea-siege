@@ -36,3 +36,6 @@ See [COMPETITIVE_ELIGIBILITY.md](COMPETITIVE_ELIGIBILITY.md). Private immutable 
 
 ## Isolated rating ledger candidate
 See [RATING_LEDGER_CANDIDATE.md](RATING_LEDGER_CANDIDATE.md) for private schema and unregistered, internal-only test transaction primitive. Global match ID uniqueness, versioned scope, immutable original-input replay, per-account predecessor links and all-or-nothing snapshot application. No live writer, rating API or approved policy. Outbox and production eligibility binding remain future work.
+
+## Bounded leaderboard candidate
+See [LEADERBOARD_CANDIDATE.md](LEADERBOARD_CANDIDATE.md) for composite qualification+scope index, keyset pagination and caller-bound own rating helper. No public endpoints or approved policy. Dedicated fresh local init probe authored, unrun.
