@@ -18,6 +18,7 @@ import {selectWholeQueueUnits} from "./sim/party-matchmaking-policy.ts";
 import {bundleTickets,endPartyBundle} from "./party-queue-bundle.ts";
 import {partyMembers,bumpPartyRevision} from "./party-lifecycle.ts";
 import {socialContactAllowed} from "./social-access.ts";
+import {rankedMatchmakingBusy} from "./matchmaking-mode-guard.ts";
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 const RETRY_SINGLETON = 0;
@@ -105,6 +106,10 @@ export function tryFormMatch(ctx:Ctx,targetTicketId?:bigint):void{
     if(ctx.db.matchmakingTicket.id.find(row.id)?.status!=="queued")continue;
     const link=ctx.db.partyQueueSeat.ticketId.find(row.id);
     if(!link){
+      if(rankedMatchmakingBusy(ctx,row.identity)){
+        disarmTicketExpiry(ctx,row.id);
+        ctx.db.matchmakingTicket.id.update({...row,status:"cancelled"});continue;
+      }
       units.push({...row,size:1,partyId:0n,rows:[row]});continue;
     }
     if(seenParties.has(link.partyId))continue;
@@ -119,7 +124,7 @@ export function tryFormMatch(ctx:Ctx,targetTicketId?:bigint):void{
         !!ctx.db.playerProfile.accountId.find(m.accountId)&&
         tickets.some(t=>ctx.db.playerAccount.id.find(m.accountId)?.identity.isEqual(t.identity))&&
         members.every(n=>socialContactAllowed(ctx,m.accountId,n.accountId)))&&
-      tickets.every(t=>t.mode===row.mode&&t.minSlots===row.minSlots&&t.maxSlots===row.maxSlots&&t.createdAtUs===row.createdAtUs&&t.expiresAtUs===row.expiresAtUs);
+      tickets.every(t=>!rankedMatchmakingBusy(ctx,t.identity)&&t.mode===row.mode&&t.minSlots===row.minSlots&&t.maxSlots===row.maxSlots&&t.createdAtUs===row.createdAtUs&&t.expiresAtUs===row.expiresAtUs);
     if(!valid){
       endPartyBundle(ctx,link.partyId,"cancelled");if(p)bumpPartyRevision(ctx,p.id);
       continue;
@@ -186,6 +191,7 @@ export const enqueueMatchmakingTicket = spacetimedb.reducer(
     if (ctx.senderAuth.isInternal) throw new SenderError("Player identity required");
     const validated = validateMatchmakingRequest(mode, minSlots, maxSlots);
     if (!validated.ok) throw new SenderError(validated.reason);
+    if(rankedMatchmakingBusy(ctx,ctx.sender))throw new SenderError("Ranked matchmaking is outstanding");
 
     const nowUs = ctx.timestamp.microsSinceUnixEpoch;
     const recent = ctx.db.recentMatchmakingTickets.identity.find(ctx.sender);

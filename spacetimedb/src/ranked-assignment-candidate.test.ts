@@ -220,3 +220,43 @@ it("unexpected extra lock prevents partial cancellation release",()=>{
   expect(test.db.rankedAccountLock.count()).toBe(3n);
   expect(test.db.rankedAssignment.matchId.find(a.matchId)?.disposition).toBe("outstanding");
 });
+
+it("casual solo or party reservation excludes ranked queue and assignment excludes casual",()=>{
+  const {test,players,enable,enqueue,assign,cancel}=setup();enable();
+  const solo=(i:number)=>test.withReducerTx(players[i]!,ctx=>mod.enqueueMatchmakingTicket(ctx,{mode:"casual",minSlots:2,maxSlots:2}));
+  solo(0);expect(enqueue(0)).toEqual({kind:"denied",reason:"outstanding-casual-matchmaking"});
+  const t=mod.myMatchmakingTickets(test.viewContext(players[0]!))[0]!;
+  test.withReducerTx(players[0]!,ctx=>mod.cancelMatchmakingTicket(ctx,{ticketId:t.id}));
+  const r=enqueue(0);if(r.kind!=="queued")throw Error("Expected ranked ticket");
+  expect(()=>solo(0)).toThrow("Ranked matchmaking is outstanding");
+  expect(cancel(0,r.ticketId)).toBe(true);
+  solo(0);solo(1);expect(enqueue(0)).toEqual({kind:"denied",reason:"outstanding-casual-matchmaking"});
+  expect(enqueue(2).kind).toBe("queued");expect(enqueue(3).kind).toBe("queued");
+  expect(assign().kind).toBe("assigned");expect(()=>solo(2)).toThrow("Ranked matchmaking is outstanding");
+  expect(test.db.match.count()).toBe(2n);
+});
+it("ready party cannot reserve a ranked-queued member; party queue excludes ranked until cancellation",()=>{
+  const {test,internal,players,ids,enable,enqueue,cancel}=setup();enable();
+  test.withReducerTx(internal,ctx=>ctx.db.partyControl.insert({id:0,enabled:true}));
+  test.withReducerTx(players[0]!,ctx=>mod.requestFriend(ctx,{targetId:ids[1]!}));
+  const rel=mod.mySocialRelationships(test.viewContext(players[1]!))[0]!.relationshipId;
+  test.withReducerTx(players[1]!,ctx=>mod.acceptFriend(ctx,{relationshipId:rel}));
+  test.withReducerTx(players[0]!,ctx=>mod.createSocialParty(ctx,{}));
+  const partyId=mod.mySocialParty(test.viewContext(players[0]!))[0]!.partyId;
+  test.withReducerTx(players[0]!,ctx=>mod.invitePartyFriend(ctx,{partyId,targetId:ids[1]!}));
+  const inviteId=mod.myPartyInvites(test.viewContext(players[1]!))[0]!.inviteId;
+  test.withReducerTx(players[1]!,ctx=>mod.acceptPartyInvite(ctx,{inviteId}));
+  const revision=mod.mySocialParty(test.viewContext(players[0]!))[0]!.revision;
+  for(const p of players.slice(0,2))test.withReducerTx(p,ctx=>mod.setPartyReady(ctx,{partyId,revision,ready:true}));
+  const r=enqueue(1);if(r.kind!=="queued")throw Error("Expected ranked ticket");
+  const queue=()=>test.withReducerTx(players[0]!,ctx=>mod.enqueueReadyParty(ctx,{partyId,revision,minSlots:4,maxSlots:4}));
+  expect(queue).toThrow("outstanding ranked matchmaking");
+  expect(()=>test.withReducerTx(players[0]!,ctx=>mod.launchReadyParty(ctx,{partyId,revision}))).toThrow("outstanding ranked matchmaking");
+  expect(test.db.matchmakingTicket.count()).toBe(0n);expect(test.db.match.count()).toBe(0n);
+  expect(cancel(1,r.ticketId)).toBe(true);queue();
+  expect(enqueue(0)).toEqual({kind:"denied",reason:"outstanding-casual-matchmaking"});
+  expect(enqueue(1)).toEqual({kind:"denied",reason:"outstanding-casual-matchmaking"});
+  const t=mod.myMatchmakingTickets(test.viewContext(players[1]!))[0]!;
+  test.withReducerTx(players[1]!,ctx=>mod.cancelMatchmakingTicket(ctx,{ticketId:t.id}));
+  expect(enqueue(1).kind).toBe("queued");
+});

@@ -4,6 +4,7 @@ import spacetimedb from "./schema.ts";
 import {partyCaller,requirePartyEnabled,liveParty} from "./social-party.ts";
 import {partyMembers} from "./party-lifecycle.ts";
 import {socialContactAllowed} from "./social-access.ts";
+import {rankedMatchmakingBusy} from "./matchmaking-mode-guard.ts";
 import {MATCHMAKING_RULES as rules,validateMatchmakingRequest,ticketExpiryDeadlineUs} from "./sim/matchmaking-policy.ts";
 import {ADMISSION_WINDOWS} from "./sim/admission-policy.ts";
 import {consumeAdmissionWindow} from "./match-admission.ts";
@@ -39,6 +40,7 @@ export const enqueueReadyParty=spacetimedb.reducer({partyId:t.u64(),revision:t.u
   const seats=[members.find(m=>m.accountId===actor)!,...members.filter(m=>m.accountId!==actor)].map(m=>{
     const account=ctx.db.playerAccount.id.find(m.accountId);
     if(!account||!ctx.db.playerProfile.accountId.find(m.accountId))throw new SenderError("Party unavailable");
+    if(rankedMatchmakingBusy(ctx,account.identity))throw new SenderError("Party member has outstanding ranked matchmaking");
     const recent=ctx.db.recentMatchmakingTickets.identity.find(account.identity);
     const latest=recent?.ticketIds[0]===undefined?null:ctx.db.matchmakingTicket.id.find(recent.ticketIds[0]);
     if(recent&&(!latest||!latest.identity.isEqual(account.identity)))throw Error("Invalid matchmaking projection");

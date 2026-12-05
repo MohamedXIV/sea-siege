@@ -7,6 +7,7 @@ import { MATCHMAKING_RULES } from "./sim/matchmaking-policy.ts";
 import { ratingSnapshotKey } from "./sim/rating-ledger-policy.ts";
 import { planRankedAdmissionCandidate, RANKED_INTEGRATION_CANDIDATE, selectRankedQueueCandidate, type RankedAdmissionFacts, type RankedRequest } from "./sim/ranked-integration-candidate.ts";
 import type { ExcludedPair } from "./sim/skill-matchmaking-candidate.ts";
+import {casualMatchmakingBusy} from "./matchmaking-mode-guard.ts";
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 const POLICY_SINGLETON = 0;
@@ -60,6 +61,7 @@ export function enqueueRankedCandidate(ctx: Ctx, request: RankedRequest) {
   if (ctx.senderAuth.isInternal) return deny("player-identity-required");
   const account = ctx.db.playerAccount.identity.find(ctx.sender);
   if (!account) return deny("verified-account-required");
+  if(casualMatchmakingBusy(ctx,account.identity))return deny("outstanding-casual-matchmaking");
   const rows = expireQueue(ctx);
   const lock = ctx.db.rankedAccountLock.accountId.find(account.id);
   if (lock) {
@@ -116,7 +118,7 @@ export function assignRankedCandidate(ctx: Ctx, excluded: readonly ExcludedPair[
     const plan = serverPlan(ctx, row, row.accountId, 0);
     // A revoked/moved account, stale MMR, locked account or obsolete scope
     // must requeue under current facts; never silently match a stale ticket.
-    if (!account || !account.identity.isEqual(row.identity) || !plan.ok ||
+    if (!account || !account.identity.isEqual(row.identity) || casualMatchmakingBusy(ctx,row.identity) || !plan.ok ||
         plan.ticket.scopeKey !== row.scopeKey || plan.policyVersion !== row.policyVersion ||
         plan.ticket.rating !== row.rating) {
       ctx.db.rankedQueueTicket.id.delete(row.id);

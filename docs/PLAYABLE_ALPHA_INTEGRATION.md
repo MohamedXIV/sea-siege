@@ -1,0 +1,9 @@
+# Playable Alpha integration checkpoint (2026-12-05)
+
+Owner authorized safe merges, froze optional clans/tournaments and further service expansion. #69 merged at 39621f385e6a559ddfd8def11513eaa1ed5fc11f after exact 6a5f1d2 Gameplay + all six Standalone profiles green. Main source consolidation only, not release approval.
+
+Integration PR #89 / integration/playable-alpha: #88 40a0394 base, exact #85 e44fae2 delta (58 ranked +32 social changed paths, 4 common schema/index/docs; all nonoverlap blob hashes matched). Git merge commit 39f0fc1 records original UI #68 a28f0da, ranked #85 and merged main as parents; 157 UI deltas, 155 exact original Git entries including native Android binary files and permissions. DevControls replaced by approved deployment UI, two overlapping network/results files explicitly reconciled in f185a91. The client uses public_lobbies and my_matches only, merges minimal authorized browser rows, personal history includes closed lobbies, restores host cancel and four-seat public cap/rematch clamp, retains Android server config. No new visual redesign.
+
+Cross-mode matchmaking guards use private ranked queue/settlement lock and bounded recent casual projection (both solo and party). Revalidate at assignment; no duplicate reservations across modes. Does not prohibit manual matches or alter reconnect. Ranked enrollment unavailable; party/chat default off. Candidate not deployed. No verified account provider or policy activation.
+
+Exact new CI pending; client suite/browser, real ranked positive and social/mixed party Standalone, native Android human play remain NOT RUN. ShellWarden unavailable, previous workflow edit forbidden; do not bypass. No cloud publish, deletion, migration or paid actions. Next player-first #23 actual full match and balance feedback; no clans/tournaments/offline track now. Original drafts preserve source history. Do not mark complete until exact integration gates pass.
