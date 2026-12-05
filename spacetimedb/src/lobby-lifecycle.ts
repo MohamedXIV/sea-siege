@@ -3,6 +3,7 @@ import { t, SenderError, type ReducerCtx } from "spacetimedb/server";
 import spacetimedb, { lobbyExpiry } from "./schema.ts";
 import { lobbyExpiryDeadlineUs } from "./sim/lobby-policy.ts";
 import { queueTerminalCompaction } from "./retention-scheduler.ts";
+import { releaseCancelledRankedAssignment } from "./ranked-assignment-locks.ts";
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 
@@ -40,6 +41,8 @@ function closeLobby(ctx: Ctx, matchId: bigint, phase: "cancelled" | "expired"): 
   ctx.db.match.id.update({
     ...match, phase, endedAtUs: ctx.timestamp.microsSinceUnixEpoch,
   });
+  if (ctx.db.matchOrigin.matchId.find(matchId)?.source === "ranked_matchmaking")
+    releaseCancelledRankedAssignment(ctx, matchId);
   queueTerminalCompaction(ctx, matchId);
 }
 

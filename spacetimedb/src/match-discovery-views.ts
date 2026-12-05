@@ -16,6 +16,7 @@ export const publicLobbies = spacetimedb.anonymousView(
   ctx => {
     const rows: Array<{ id: bigint; maxSlots: number; occupiedSlots: number }> = [];
     for (const lobby of ctx.db.match.phase.filter("lobby")) {
+      if (ctx.db.matchOrigin.matchId.find(lobby.id)?.source === "ranked_matchmaking") continue;
       const occupiedSlots = Array.from(ctx.db.factionState.matchId.filter(lobby.id)).length;
       if (occupiedSlots < lobby.maxSlots)
         rows.push({ id: lobby.id, maxSlots: lobby.maxSlots, occupiedSlots });
