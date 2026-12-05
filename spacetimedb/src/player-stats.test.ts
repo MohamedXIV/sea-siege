@@ -381,6 +381,9 @@ it("caps my_recent_match_results at 20 newest rows and enforces caller isolation
 
   const aliceResults = moduleExports.myRecentMatchResults(test.viewContext(alice));
   expect(aliceResults).toHaveLength(STATS_RULES.recentMatchResultsLimit);
+  expect(test.db.playerMatchResult.count()).toBe(27n);
+  expect(test.db.recentPlayerResults.accountId.find(aliceId)?.resultIds).toEqual(aliceResults.map(r=>r.id));
+  expect(test.db.recentPlayerResults.accountId.find(bobId)?.resultIds).toHaveLength(2);
   expect(aliceResults[0]?.matchId).toBe(1025n);
   expect(aliceResults.at(-1)?.matchId).toBe(1006n);
   expect(aliceResults.every(row => row.accountId === aliceId)).toBe(true);

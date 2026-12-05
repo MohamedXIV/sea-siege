@@ -238,3 +238,86 @@ it("plays a matchmade pre-seated lobby end-to-end and records #73 pvp stats for 
   expect(moduleExports.myRecentMatchResults(test.viewContext(alice))[0]?.competitiveEligible).toBe(false);
   expect(moduleExports.myRecentMatchResults(test.viewContext(bob))[0]?.competitiveEligible).toBe(false);
 });
+
+
+it("retries compatible blocked tickets without a new arrival, rejects stale/external wake and drains timer",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const internal=TestAuth.internal(), alice=auth("retry-a",6701n), bob=auth("retry-b",6702n);
+  const request={mode:"casual",minSlots:2,maxSlots:2};
+  const enqueue=(who:typeof alice)=>test.withReducerTx(who,ctx=>moduleExports.enqueueMatchmakingTicket(ctx,request));
+  const mine=(who:typeof alice)=>moduleExports.myMatchmakingTickets(test.viewContext(who))[0]!;
+  for(let i=0;i<ADMISSION_RULES.maxHostedLobbies;i++)
+    test.withReducerTx(alice,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const old=[...test.db.match.iter()][0]!.id;
+  enqueue(alice);
+  expect(test.db.matchmakingRetry.count()).toBe(0n);
+  enqueue(bob);
+  expect(mine(alice).status).toBe("queued");
+  const wake=test.db.matchmakingRetry.singleton.find(0)!;
+  expect(wake).not.toBeNull();
+  expect(()=>test.withReducerTx(alice,ctx=>moduleExports.retryMatchmaking(ctx,{arg:wake}))).toThrow("internal-only");
+  expect(()=>test.withReducerTx(internal,ctx=>moduleExports.retryMatchmaking(ctx,{arg:wake}))).toThrow("deadline has not elapsed");
+  test.withReducerTx(internal,ctx=>ctx.db.admissionControl.insert({id:0,paused:true}));
+  test.clock.advance(TimeDuration.fromMillis(MATCHMAKING_RULES.retryDelayMs));
+  test.withReducerTx(internal,ctx=>moduleExports.retryMatchmaking(ctx,{arg:wake}));
+  const next=test.db.matchmakingRetry.singleton.find(0)!;
+  expect(next.scheduledId).not.toBe(wake.scheduledId);
+  expect(mine(alice).status).toBe("queued");
+  test.withReducerTx(alice,ctx=>moduleExports.cancelLobby(ctx,{matchId:old}));
+  test.withReducerTx(internal,ctx=>ctx.db.admissionControl.id.update({id:0,paused:false}));
+  test.withReducerTx(internal,ctx=>moduleExports.retryMatchmaking(ctx,{arg:wake}));
+  expect(test.db.matchmakingRetry.singleton.find(0)).toEqual(next);
+  test.clock.advance(TimeDuration.fromMillis(MATCHMAKING_RULES.retryDelayMs));
+  test.withReducerTx(internal,ctx=>moduleExports.retryMatchmaking(ctx,{arg:next}));
+  expect(mine(alice).status).toBe("matched");
+  expect(mine(bob).matchedMatchId).toBe(mine(alice).matchedMatchId);
+  expect(test.db.matchOrigin.matchId.find(mine(alice).matchedMatchId)?.source).toBe("casual_matchmaking");
+  expect(test.db.matchOrigin.matchId.find(old)?.source).toBe("manual");
+  expect(test.db.matchmakingRetry.count()).toBe(0n);
+  expect(test.db.matchmakingTicketExpiry.count()).toBe(0n);
+});
+
+it("deduplicates retries through assigned lobby and active match; releases only after terminal phase",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const internal=TestAuth.internal(), alice=auth("assign-a",6801n), bob=auth("assign-b",6802n), reload=auth("assign-a",6803n);
+  const enqueue=(who:typeof alice,maxSlots=2)=>test.withReducerTx(who,ctx=>moduleExports.enqueueMatchmakingTicket(ctx,{mode:"casual",minSlots:2,maxSlots}));
+  const mine=(who:typeof alice)=>moduleExports.myMatchmakingTickets(test.viewContext(who))[0]!;
+  enqueue(alice);enqueue(bob);
+  const first=mine(alice),quota=test.db.admissionWindow.key.find("global:matchmaking_enqueue:hour")!.accepted;
+  enqueue(reload);enqueue(bob);
+  expect(mine(reload)).toEqual(first);
+  expect(()=>enqueue(alice,3)).toThrow("active matchmaking assignment");
+  expect(test.db.matchmakingTicket.count()).toBe(2n);
+  expect(test.db.admissionWindow.key.find("global:matchmaking_enqueue:hour")?.accepted).toBe(quota);
+  test.withReducerTx(alice,ctx=>moduleExports.startMatch(ctx,{matchId:first.matchedMatchId}));
+  enqueue(reload);
+  expect(mine(alice)).toEqual(first);
+  test.clock.advance(TimeDuration.fromMillis(MATCH_RULES.durationMs));
+  const deadline=[...test.db.matchDeadline.matchId.filter(first.matchedMatchId)][0]!;
+  test.withReducerTx(internal,ctx=>moduleExports.finishMatchAtDeadline(ctx,{arg:deadline}));
+  enqueue(alice);enqueue(bob);
+  const second=mine(alice);
+  expect(second.matchedMatchId).not.toBe(first.matchedMatchId);
+  test.withReducerTx(alice,ctx=>moduleExports.cancelLobby(ctx,{matchId:second.matchedMatchId}));
+  enqueue(bob);
+  expect(mine(bob).status).toBe("queued");
+  expect(test.db.matchmakingTicket.count()).toBe(5n);
+});
+
+it("keeps recent ticket projection bounded without deleting the original ledger",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const alice=auth("history-a",6901n);
+  for(let i=0;i<MATCHMAKING_RULES.recentTicketsViewLimit+3;i++){
+    test.withReducerTx(alice,ctx=>moduleExports.enqueueMatchmakingTicket(ctx,{mode:"casual",minSlots:2,maxSlots:2}));
+    const id=moduleExports.myMatchmakingTickets(test.viewContext(alice))[0]!.id;
+    test.withReducerTx(alice,ctx=>moduleExports.cancelMatchmakingTicket(ctx,{ticketId:id}));
+  }
+  const identity=test.viewContext(alice).sender;
+  const all=[...test.db.matchmakingTicket.identity.filter(identity)];
+  const recent=test.db.recentMatchmakingTickets.identity.find(identity)!;
+  expect(all).toHaveLength(MATCHMAKING_RULES.recentTicketsViewLimit+3);
+  expect(recent.ticketIds).toHaveLength(MATCHMAKING_RULES.recentTicketsViewLimit);
+  expect(moduleExports.myMatchmakingTickets(test.viewContext(alice)).map(r=>r.id)).toEqual(recent.ticketIds);
+  expect(test.db.matchmakingRetry.count()).toBe(0n);
+  expect(test.db.matchmakingTicketExpiry.count()).toBe(0n);
+});

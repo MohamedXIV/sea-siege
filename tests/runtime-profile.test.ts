@@ -4,6 +4,7 @@ import { DbConnection } from "../src/module_bindings";
 import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
 import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
 import { MATCH_RULES } from "../spacetimedb/src/sim/match-outcome.ts";
+import { MATCHMAKING_RULES } from "../spacetimedb/src/sim/matchmaking-policy.ts";
 import { LOBBY_RULES } from "../spacetimedb/src/sim/lobby-policy.ts";
 import { ADMISSION_RULES } from "../spacetimedb/src/sim/admission-policy.ts";
 import { MATCH_CAPACITY } from "../spacetimedb/src/sim/capacity-policy.ts";
@@ -714,7 +715,7 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
 
     // Raw private stats/results tables must deny direct SQL reads for guests and registered players alike.
     for(const token of [guest.token,playerA.token]){
-      for(const table of ["player_match_result","player_stats"]){
+      for(const table of ["player_match_result","player_stats","recent_player_results"]){
         const forbidden=await fetch(host+"/v1/database/"+retentionCanaryDatabase+"/sql",{
           method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
           body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
@@ -791,6 +792,11 @@ it.skipIf(!reportDir||profile!=="smoke")("real matchmaking ticket lifecycle and 
       ticketId:rows(playerA.conn,"myMatchmakingTickets")[0].id,
     })).rejects.toThrow("already matched");
 
+    // Lost response / reconnect while assigned must not create another ticket.
+    await reloadA.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    expect(rows(reloadA.conn,"myMatchmakingTickets")).toEqual(rows(playerA.conn,"myMatchmakingTickets"));
+    await expect(reloadA.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:3})).rejects.toThrow("active matchmaking assignment");
+
     // Cancel path: owner-only cancel disarms expiry timer and updates view.
     await guest.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:4});
     await until(()=>rows(guest.conn,"myMatchmakingTickets").length===1,"guest queued");
@@ -801,9 +807,26 @@ it.skipIf(!reportDir||profile!=="smoke")("real matchmaking ticket lifecycle and 
     await until(()=>rows(guest.conn,"myMatchmakingTickets")[0]?.status==="cancelled","guest cancelled");
     expect(ownerSql("SELECT ticket_id FROM matchmaking_ticket_expiry")[0]).toEqual([]);
 
+    // A saturated oldest host leaves compatible tickets queued. Free a lobby
+    // and let the actual one-shot scheduler match them without new arrivals.
+    const blockedHost=await connect(), partner=await connect();
+    for(let i=0;i<ADMISSION_RULES.maxHostedLobbies;i++)await blockedHost.conn.reducers.createMatch({maxSlots:2});
+    await until(()=>rows(blockedHost.conn,"myMatches").length===ADMISSION_RULES.maxHostedLobbies,"host lobby cap");
+    const releaseId=rows(blockedHost.conn,"myMatches")[0].id as bigint;
+    await blockedHost.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    await partner.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    expect(rows(blockedHost.conn,"myMatchmakingTickets")[0].status).toBe("queued");
+    expect(rows(partner.conn,"myMatchmakingTickets")[0].status).toBe("queued");
+    expect(ownerSql("SELECT singleton FROM matchmaking_retry")[0]).toEqual([[0]]);
+    await blockedHost.conn.reducers.cancelLobby({matchId:releaseId});
+    await until(()=>rows(blockedHost.conn,"myMatchmakingTickets")[0]?.status==="matched"&&rows(partner.conn,"myMatchmakingTickets")[0]?.status==="matched","real retry after capacity release",MATCHMAKING_RULES.retryDelayMs+15000);
+    expect(ownerSql("SELECT singleton FROM matchmaking_retry")[0]).toEqual([]);
+    expect(rows(blockedHost.conn,"myMatchmakingTickets")[0].matchedMatchId).toBe(rows(partner.conn,"myMatchmakingTickets")[0].matchedMatchId);
+    console.log("REAL_MATCHMAKING_RETRY: capacity release matched existing queue, no new arrivals, retry timer drained");
+
     // Private matchmaking tables must deny direct SQL reads.
     for(const token of [guest.token,playerA.token]){
-      for(const table of ["matchmaking_ticket","matchmaking_ticket_expiry"]){
+      for(const table of ["matchmaking_ticket","matchmaking_ticket_expiry","matchmaking_retry","recent_matchmaking_tickets","match_origin"]){
         const forbidden=await fetch(host+"/v1/database/sea-siege-runtime-ci/sql",{
           method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
           body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
