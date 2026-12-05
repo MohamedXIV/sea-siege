@@ -79,6 +79,7 @@ export function createEngineMatch(
   ctx: Ctx,
   maxSlots: number,
   hostIdentity: Identity = ctx.sender,
+  origin: "manual" | "casual_matchmaking" = "manual",
 ): bigint {
   if (!validMatchCapacity(maxSlots, MATCH_CAPACITY.engineMaxSlots)) throw new SenderError("Invalid engine capacity");
   // Choose the seed on the authoritative server, not from a player-supplied value.
@@ -95,6 +96,7 @@ export function createEngineMatch(
     maxSlots,
     createdAt: ctx.timestamp,
   });
+  ctx.db.matchOrigin.insert({matchId: created.id, source: origin});
   renewLobbyExpiry(ctx, created.id);
   ctx.db.worldConfig.insert({ matchId: created.id, seed, mapCells: world.mapCells });
   for (const spawn of world.spawns) {

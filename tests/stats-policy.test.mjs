@@ -28,8 +28,8 @@ test("classifies match kinds strictly by human and bot controller counts", () =>
   assert.throws(() => classifyMatchKind(1.5, 1), RangeError);
 });
 
-test("restricts competitive eligibility exclusively to pure human PvP", () => {
-  assert.equal(isCompetitiveEligible("pvp"), true);
+test("never marks currently supported matches ranked eligible", () => {
+  assert.equal(isCompetitiveEligible("pvp"), false);
   assert.equal(isCompetitiveEligible("mixed"), false);
   assert.equal(isCompetitiveEligible("solo_bot"), false);
   assert.equal(isCompetitiveEligible(null), false);

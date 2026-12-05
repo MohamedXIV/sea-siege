@@ -235,6 +235,6 @@ it("plays a matchmade pre-seated lobby end-to-end and records #73 pvp stats for 
   expect(bobStats).toHaveLength(1);
   expect(bobStats[0]?.bucket).toBe("pvp");
   expect(bobStats[0]?.matchesPlayed).toBe(1);
-  expect(moduleExports.myRecentMatchResults(test.viewContext(alice))[0]?.competitiveEligible).toBe(true);
-  expect(moduleExports.myRecentMatchResults(test.viewContext(bob))[0]?.competitiveEligible).toBe(true);
+  expect(moduleExports.myRecentMatchResults(test.viewContext(alice))[0]?.competitiveEligible).toBe(false);
+  expect(moduleExports.myRecentMatchResults(test.viewContext(bob))[0]?.competitiveEligible).toBe(false);
 });

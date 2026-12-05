@@ -683,13 +683,13 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     expect(resultsA[0].matchId).toBe(matchId);
     expect(resultsA[0].accountId).toBe(accountA);
     expect(resultsA[0].matchKind).toBe("pvp");
-    expect(resultsA[0].competitiveEligible).toBe(true);
+    expect(resultsA[0].competitiveEligible).toBe(false);
     expect(resultsA[0].humanCount).toBe(2);
     expect(resultsA[0].botCount).toBe(0);
     expect(resultsB[0].matchId).toBe(matchId);
     expect(resultsB[0].accountId).toBe(accountB);
     expect(resultsB[0].matchKind).toBe("pvp");
-    expect(resultsB[0].competitiveEligible).toBe(true);
+    expect(resultsB[0].competitiveEligible).toBe(false);
     expect([resultsA[0].outcome,resultsB[0].outcome].sort()).toEqual(["loss","win"]);
     expect(statsA[0].bucket).toBe("pvp");
     expect(statsA[0].matchesPlayed).toBe(1);

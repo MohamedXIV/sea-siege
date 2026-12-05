@@ -55,9 +55,11 @@ export function classifyMatchKind(humanCount: number, botCount: number): MatchKi
   return null;
 }
 
-/** Ranked/competitive eligibility is strictly reserved for pure human PvP. */
-export function isCompetitiveEligible(matchKind: MatchKind | null): boolean {
-  return matchKind === "pvp";
+/** All currently supported matches are unranked, including pure-human PvP.
+ * Future ranked eligibility requires reviewed server-owned provenance,
+ * roster/account eligibility at start, and an approved rating policy. */
+export function isCompetitiveEligible(_matchKind: MatchKind | null): boolean {
+  return false;
 }
 
 export function resolveParticipantOutcome(

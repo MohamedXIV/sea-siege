@@ -1,6 +1,6 @@
 import { ScheduleAt } from "spacetimedb";
 import { SenderError, t, type ReducerCtx } from "spacetimedb/server";
-import spacetimedb, { matchmakingTicketExpiry } from "./schema.ts";
+import spacetimedb, { matchmakingTicketExpiry, matchmakingRetry } from "./schema.ts";
 import { ADMISSION_WINDOWS } from "./sim/admission-policy.ts";
 import {
   MATCHMAKING_RULES,
@@ -17,6 +17,27 @@ import {
 import { createEngineMatch, seatHumanPlayer } from "./match-creation.ts";
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
+const RETRY_SINGLETON = 0;
+
+function disarmRetry(ctx: Ctx): void {
+  const timer = ctx.db.matchmakingRetry.singleton.find(RETRY_SINGLETON);
+  if (timer) ctx.db.matchmakingRetry.scheduledId.delete(timer.scheduledId);
+}
+function armRetry(ctx: Ctx): void {
+  if (ctx.db.matchmakingRetry.singleton.find(RETRY_SINGLETON)) return;
+  const deadlineUs = ctx.timestamp.microsSinceUnixEpoch + BigInt(MATCHMAKING_RULES.retryDelayMs) * 1000n;
+  ctx.db.matchmakingRetry.insert({ scheduledId: 0n, singleton: RETRY_SINGLETON, deadlineUs, scheduledAt: ScheduleAt.time(deadlineUs) });
+}
+function stopRetryIfEmpty(ctx: Ctx): void {
+  if (ctx.db.matchmakingTicket.status.filter("queued")[Symbol.iterator]().next().done) disarmRetry(ctx);
+}
+function rememberTicket(ctx: Ctx, ticketId: bigint): void {
+  const old = ctx.db.recentMatchmakingTickets.identity.find(ctx.sender);
+  const next = { identity: ctx.sender, ticketIds: [ticketId, ...(old?.ticketIds ?? [])].slice(0, MATCHMAKING_RULES.recentTicketsViewLimit) };
+  if (old) ctx.db.recentMatchmakingTickets.identity.update(next);
+  else ctx.db.recentMatchmakingTickets.insert(next);
+}
+
 
 function disarmTicketExpiry(ctx: Ctx, ticketId: bigint): void {
   const timer = ctx.db.matchmakingTicketExpiry.ticketId.find(ticketId);
@@ -48,7 +69,7 @@ function expireTicketRow(
  * throwing or leaking counters, and atomically creates a pre-seated lobby +
  * disarms all expiry timers + marks all group tickets matched.
  */
-function tryFormMatch(ctx: Ctx, targetTicketId: bigint): void {
+function tryFormMatch(ctx: Ctx, targetTicketId?: bigint): void {
   const nowUs = ctx.timestamp.microsSinceUnixEpoch;
   const queuedRows = Array.from(ctx.db.matchmakingTicket.status.filter("queued"));
   const liveCandidates: Array<{
@@ -77,17 +98,27 @@ function tryFormMatch(ctx: Ctx, targetTicketId: bigint): void {
     });
   }
 
-  const group = selectCompatibleMatchGroup(
-    liveCandidates,
-    targetTicketId,
-    MATCHMAKING_RULES.maxScanCandidates,
-  );
-  if (!group) return;
-
+  // Retry considers all live candidates in FIFO order, not just the most
+  // recent enqueue. At most one world allocation per invocation.
+  liveCandidates.sort((a,b)=>a.createdAtUs < b.createdAtUs ? -1 : a.createdAtUs > b.createdAtUs ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const targets = targetTicketId === undefined ? liveCandidates.map(c=>c.id) : [targetTicketId];
+  let group: typeof liveCandidates | null = null;
+  let blocked = false;
+  for (const target of targets) {
+    const candidate = selectCompatibleMatchGroup(liveCandidates, target, MATCHMAKING_RULES.maxScanCandidates);
+    if (!candidate) continue;
+    if (!tryAdmitMatchmakingLobby(ctx, candidate[0]!.row.identity)) { blocked = true; continue; }
+    group = candidate;
+    break;
+  }
+  if (!group) {
+    if (blocked) armRetry(ctx);
+    else if (targetTicketId === undefined) disarmRetry(ctx);
+    stopRetryIfEmpty(ctx);
+    return;
+  }
   const hostIdentity = group[0]!.row.identity;
-  if (!tryAdmitMatchmakingLobby(ctx, hostIdentity)) return;
-
-  const matchId = createEngineMatch(ctx, group.length, hostIdentity);
+  const matchId = createEngineMatch(ctx, group.length, hostIdentity, "casual_matchmaking");
   for (let slot = 1; slot < group.length; slot++) {
     seatHumanPlayer(ctx, matchId, group[slot]!.row.identity, slot);
   }
@@ -99,7 +130,24 @@ function tryFormMatch(ctx: Ctx, targetTicketId: bigint): void {
       matchedMatchId: matchId,
     });
   }
+  // A bounded follow-up pass may find another group. No wake with empty queue.
+  if (liveCandidates.length - group.length >= MATCHMAKING_RULES.minSlots) armRetry(ctx);
+  else disarmRetry(ctx);
 }
+
+/** Internal one-shot retry, exact timer guard; no periodic idle work. */
+export const retryMatchmaking = spacetimedb.reducer(
+  { onSchedule: matchmakingRetry },
+  { arg: matchmakingRetry.rowType },
+  (ctx, { arg }) => {
+    if (!ctx.senderAuth.isInternal) throw new Error("Matchmaking retry is internal-only");
+    const timer = ctx.db.matchmakingRetry.scheduledId.find(arg.scheduledId);
+    if (!timer || timer.singleton !== arg.singleton || timer.deadlineUs !== arg.deadlineUs) return;
+    if (ctx.timestamp.microsSinceUnixEpoch < timer.deadlineUs) throw new Error("Matchmaking retry deadline has not elapsed");
+    disarmRetry(ctx);
+    tryFormMatch(ctx);
+  },
+);
 
 /** Enqueues one active casual matchmaking ticket per identity with a hard
  * one-shot TTL timer (zero idle polling) and immediate event-driven matching. */
@@ -111,33 +159,36 @@ export const enqueueMatchmakingTicket = spacetimedb.reducer(
     if (!validated.ok) throw new SenderError(validated.reason);
 
     const nowUs = ctx.timestamp.microsSinceUnixEpoch;
-    const callerTickets = Array.from(ctx.db.matchmakingTicket.identity.filter(ctx.sender));
-    const overdueCallerTickets: typeof callerTickets = [];
-    for (const existing of callerTickets) {
-      if (existing.status !== "queued") continue;
-      if (nowUs >= existing.expiresAtUs) {
-        overdueCallerTickets.push(existing);
-        continue;
+    const recent = ctx.db.recentMatchmakingTickets.identity.find(ctx.sender);
+    const latestId = recent?.ticketIds[0];
+    const latest = latestId === undefined ? null : ctx.db.matchmakingTicket.id.find(latestId);
+    if (latest && !latest.identity.isEqual(ctx.sender)) throw new Error("Invalid ticket projection");
+    if (recent && !latest) throw new Error("Missing latest matchmaking ticket");
+    if (latest) {
+      const same = latest.mode === validated.mode && latest.minSlots === validated.minSlots && latest.maxSlots === validated.maxSlots;
+      if (latest.status === "queued" && nowUs < latest.expiresAtUs) {
+        if (same) return; // No quota charge, existing retry timer handles blocked work.
+        throw new SenderError("You already have an active matchmaking ticket");
       }
-      if (
-        existing.mode === validated.mode &&
-        existing.minSlots === validated.minSlots &&
-        existing.maxSlots === validated.maxSlots
-      ) {
-        return; // Idempotent retry bypasses pause and quotas.
+      if (latest.status === "matched") {
+        const assigned = ctx.db.match.id.find(latest.matchedMatchId);
+        if (!assigned) throw new Error("Missing assigned match");
+        if (assigned.phase === "lobby" || assigned.phase === "active") {
+          if (same) return; // Lost response/reconnect during live assignment.
+          throw new SenderError("You already have an active matchmaking assignment");
+        }
       }
-      throw new SenderError("You already have an active matchmaking ticket");
     }
 
     requireAdmissionOpen(ctx, "Matchmaking is temporarily paused; try again later");
 
+    // Hard bound on canonical queued rows, including overdue rows whose
+    // scheduled callback has not run. Never accumulate an unbounded backlog.
     let activeQueued = 0;
     for (const row of ctx.db.matchmakingTicket.status.filter("queued")) {
-      if (nowUs >= row.expiresAtUs) continue;
+      if (nowUs >= row.expiresAtUs) { expireTicketRow(ctx, row); continue; }
       activeQueued++;
-      if (activeQueued >= MATCHMAKING_RULES.maxActiveQueuedTickets) {
-        throw new SenderError("Matchmaking queue capacity reached; try again later");
-      }
+      if (activeQueued >= MATCHMAKING_RULES.maxActiveQueuedTickets) throw new SenderError("Matchmaking queue capacity reached; try again later");
     }
 
     consumeAdmissionWindow(
@@ -154,11 +205,6 @@ export const enqueueMatchmakingTicket = spacetimedb.reducer(
       MATCHMAKING_RULES.maxIdentityEnqueuesPerUtcHour,
       "Your matchmaking rate limit is reached",
     );
-
-    // Expire caller's stale overdue tickets only once the new enqueue is admitted.
-    for (const stale of overdueCallerTickets) {
-      expireTicketRow(ctx, stale);
-    }
 
     const deadlineUs = ticketExpiryDeadlineUs(nowUs);
     const inserted = ctx.db.matchmakingTicket.insert({
@@ -179,6 +225,7 @@ export const enqueueMatchmakingTicket = spacetimedb.reducer(
       scheduledAt: ScheduleAt.time(deadlineUs),
     });
 
+    rememberTicket(ctx, inserted.id);
     tryFormMatch(ctx, inserted.id);
   },
 );
@@ -198,6 +245,7 @@ export const cancelMatchmakingTicket = spacetimedb.reducer(
     disarmTicketExpiry(ctx, ticket.id);
     const status = ctx.timestamp.microsSinceUnixEpoch >= ticket.expiresAtUs ? "expired" : "cancelled";
     ctx.db.matchmakingTicket.id.update({ ...ticket, status });
+    stopRetryIfEmpty(ctx);
   },
 );
 
@@ -218,6 +266,7 @@ export const expireMatchmakingTicket = spacetimedb.reducer(
       return;
     }
     expireTicketRow(ctx, ticket);
+    stopRetryIfEmpty(ctx);
   },
 );
 
@@ -238,7 +287,11 @@ export const myMatchmakingTickets = spacetimedb.view(
   { name: "my_matchmaking_tickets", public: true },
   t.array(ownMatchmakingTicketRow),
   ctx => {
-    const mine = Array.from(ctx.db.matchmakingTicket.identity.filter(ctx.sender));
+    const ids = ctx.db.recentMatchmakingTickets.identity.find(ctx.sender)?.ticketIds ?? [];
+    const mine = ids.slice(0, MATCHMAKING_RULES.recentTicketsViewLimit).flatMap(id => {
+      const row = ctx.db.matchmakingTicket.id.find(id);
+      return row && row.identity.isEqual(ctx.sender) ? [row] : [];
+    });
     return selectMyMatchmakingTickets(mine, MATCHMAKING_RULES.recentTicketsViewLimit).map(row => ({
       id: row.id,
       mode: row.mode,

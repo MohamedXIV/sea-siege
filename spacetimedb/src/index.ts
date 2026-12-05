@@ -716,5 +716,6 @@ export {
   enqueueMatchmakingTicket,
   cancelMatchmakingTicket,
   expireMatchmakingTicket,
+  retryMatchmaking,
   myMatchmakingTickets,
 } from "./matchmaking.ts";

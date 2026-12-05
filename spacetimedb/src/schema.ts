@@ -569,6 +569,31 @@ export const matchmakingTicketExpiry = table(
   },
 );
 
+/** Bounded recent ID projections, not replacements for canonical history. */
+export const recentPlayerResults = table(
+  { name: "recent_player_results" },
+  { accountId: t.u64().primaryKey(), resultIds: t.array(t.u64()) },
+);
+export const recentMatchmakingTickets = table(
+  { name: "recent_matchmaking_tickets" },
+  { identity: t.identity().primaryKey(), ticketIds: t.array(t.u64()) },
+);
+/** At most one retry wake globally, armed only for compatible blocked work. */
+export const matchmakingRetry = table(
+  { name: "matchmaking_retry" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    singleton: t.u32().unique(),
+    deadlineUs: t.i64(),
+    scheduledAt: t.scheduleAt(),
+  },
+);
+/** Server-owned origin. Missing legacy origin never implies ranked. */
+export const matchOrigin = table(
+  { name: "match_origin" },
+  { matchId: t.u64().primaryKey(), source: t.string() },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -578,6 +603,7 @@ const spacetimedb = schema({
   attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
   retentionProgress, retentionSchedule, admissionWindow, admissionControl,
   playerAccount, playerProfile, playerMatchResult, playerStats,
-  matchmakingTicket, matchmakingTicketExpiry,
+  matchmakingTicket, matchmakingTicketExpiry, matchmakingRetry,
+  recentPlayerResults, recentMatchmakingTickets, matchOrigin,
 });
 export default spacetimedb;

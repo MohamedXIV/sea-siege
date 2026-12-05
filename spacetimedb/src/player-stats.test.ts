@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { ConnectionId, ScheduleAt, TimeDuration } from "spacetimedb";
 import { createModuleTestHarness, TestAuth } from "spacetimedb/server/test-utils";
 import spacetimedb, * as moduleExports from "./index";
-import { recordAuthoritativeMatchResults } from "./player-stats.ts";
+import { recordAuthoritativeMatchResults, rememberRecentMatchResult } from "./player-stats.ts";
 import { compactTerminalMatchBatch } from "./retention-compaction.ts";
 import { COMBAT_RULES } from "./sim/combat.ts";
 import { LOBBY_RULES } from "./sim/lobby-policy.ts";
@@ -107,7 +107,7 @@ it("records authoritative domination, mutual_destruction, and time_limit results
   expect(aliceDomResult.matchId).toBe(pvpDomId);
   expect(aliceDomResult.accountId).toBe(aliceId);
   expect(aliceDomResult.matchKind).toBe("pvp");
-  expect(aliceDomResult.competitiveEligible).toBe(true);
+  expect(aliceDomResult.competitiveEligible).toBe(false);
   expect(aliceDomResult.outcome).toBe("win");
   expect(aliceDomResult.victoryReason).toBe("domination");
   expect(aliceDomResult.humanCount).toBe(2);
@@ -316,14 +316,14 @@ it("caps my_recent_match_results at 20 newest rows and enforces caller isolation
   // Insert 25 finished match results for alice and 2 for bob via internal transaction.
   test.withReducerTx(internal, ctx => {
     for (let i = 1; i <= 25; i++) {
-      ctx.db.playerMatchResult.insert({
+      const result = ctx.db.playerMatchResult.insert({
         id: 0n,
         resultKey: `${1000 + i}:${aliceId}`,
         matchId: BigInt(1000 + i),
         accountId: aliceId,
         slot: 0,
         matchKind: "pvp",
-        competitiveEligible: true,
+        competitiveEligible: false,
         outcome: i % 2 === 0 ? "win" : "loss",
         victoryReason: "domination",
         humanCount: 2,
@@ -336,9 +336,10 @@ it("caps my_recent_match_results at 20 newest rows and enforces caller isolation
         score5: BigInt(15000 + i),
         endedAtUs: BigInt(i * 10_000_000),
       });
+      rememberRecentMatchResult(ctx, aliceId, result.id);
     }
     for (let i = 1; i <= 2; i++) {
-      ctx.db.playerMatchResult.insert({
+      const result = ctx.db.playerMatchResult.insert({
         id: 0n,
         resultKey: `${2000 + i}:${bobId}`,
         matchId: BigInt(2000 + i),
@@ -358,6 +359,7 @@ it("caps my_recent_match_results at 20 newest rows and enforces caller isolation
         score5: 14000n,
         endedAtUs: BigInt(i * 5_000_000),
       });
+      rememberRecentMatchResult(ctx, bobId, result.id);
     }
     ctx.db.playerStats.insert({
       statsKey: `${aliceId}:pvp`,

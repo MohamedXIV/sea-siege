@@ -6,6 +6,7 @@ export const MATCHMAKING_RULES = {
   minSlots: 2,
   maxSlots: 4,
   ticketTtlMs: 5 * 60 * 1000,
+  retryDelayMs: 15 * 1000,
   maxActiveQueuedTickets: 64,
   maxScanCandidates: 64,
   maxEnqueuesPerUtcHour: 120,

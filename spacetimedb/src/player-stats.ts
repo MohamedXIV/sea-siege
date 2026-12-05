@@ -14,6 +14,20 @@ import {
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 
+/** Keep only the newest result IDs in a private bounded read projection.
+ * The canonical immutable result ledger is never truncated. */
+export function rememberRecentMatchResult(ctx: Ctx, accountId: bigint, resultId: bigint): void {
+  const old = ctx.db.recentPlayerResults.accountId.find(accountId);
+  const ids = [...new Set([resultId, ...(old?.resultIds ?? []).slice(0, STATS_RULES.recentMatchResultsLimit)])];
+  const rows = ids.flatMap(id => {
+    const row = ctx.db.playerMatchResult.id.find(id);
+    return row && row.accountId === accountId ? [row] : [];
+  });
+  const next = { accountId, resultIds: selectRecentMatchResults(rows).map(row=>row.id) };
+  if (old) ctx.db.recentPlayerResults.accountId.update(next);
+  else ctx.db.recentPlayerResults.insert(next);
+}
+
 /**
  * Server-only authoritative stats application invoked immediately after
  * matchFinalStanding persistence on a genuine "finished" transition.
@@ -52,7 +66,7 @@ export function recordAuthoritativeMatchResults(ctx: Ctx, matchId: bigint): void
     if (ctx.db.playerMatchResult.resultKey.find(resultKey)) continue;
 
     const outcome = resolveParticipantOutcome(member.slot, match.winnerSlot, match.victoryReason);
-    ctx.db.playerMatchResult.insert({
+    const recorded = ctx.db.playerMatchResult.insert({
       id: 0n,
       resultKey,
       matchId,
@@ -73,6 +87,7 @@ export function recordAuthoritativeMatchResults(ctx: Ctx, matchId: bigint): void
       endedAtUs: match.endedAtUs,
     });
 
+    rememberRecentMatchResult(ctx, account.id, recorded.id);
     const statsKey = playerStatsKey(account.id, matchKind);
     const existing = ctx.db.playerStats.statsKey.find(statsKey);
     const nextStats = applyResultToStats(
@@ -169,17 +184,19 @@ export const myRecentMatchResults = spacetimedb.view(
   ctx => {
     const account = ctx.db.playerAccount.identity.find(ctx.sender);
     if (!account) return [];
-    return selectRecentMatchResults(
-      Array.from(ctx.db.playerMatchResult.accountId.filter(account.id)),
-      STATS_RULES.recentMatchResultsLimit,
-    ).map(row => ({
+    const ids = ctx.db.recentPlayerResults.accountId.find(account.id)?.resultIds ?? [];
+    return ids.slice(0, STATS_RULES.recentMatchResultsLimit).flatMap(id => {
+      const row = ctx.db.playerMatchResult.id.find(id);
+      return row && row.accountId === account.id ? [row] : [];
+    }).map(row => ({
       id: row.id,
       resultKey: row.resultKey,
       matchId: row.matchId,
       accountId: row.accountId,
       slot: row.slot,
       matchKind: row.matchKind,
-      competitiveEligible: row.competitiveEligible,
+      // No ranked mode yet. Older draft rows must not imply ranked eligibility.
+      competitiveEligible: isCompetitiveEligible(row.matchKind as MatchKind),
       outcome: row.outcome,
       victoryReason: row.victoryReason,
       humanCount: row.humanCount,
