@@ -1,3 +1,4 @@
+import type { Identity } from "spacetimedb";
 import { SenderError, type ReducerCtx } from "spacetimedb/server";
 import type spacetimedb from "./schema.ts";
 import { ADMISSION_RULES, ADMISSION_WINDOWS, utcWindowStart } from "./sim/admission-policy.ts";
@@ -69,6 +70,46 @@ export function consumeAdmissionWindow(
   const next = { key, windowStartUs, accepted: accepted + 1 };
   if (old) ctx.db.admissionWindow.key.update(next);
   else ctx.db.admissionWindow.insert(next);
+}
+
+function canConsumeAdmissionWindow(
+  ctx: AdmissionWindowCtx,
+  key: string,
+  durationUs: bigint,
+  limit: number,
+): boolean {
+  const windowStartUs = utcWindowStart(ctx.timestamp.microsSinceUnixEpoch, durationUs);
+  const old = ctx.db.admissionWindow.key.find(key);
+  if (old && old.windowStartUs > windowStartUs) throw new Error("Admission clock moved backwards");
+  const accepted = old?.windowStartUs === windowStartUs ? old.accepted : 0;
+  return accepted < limit;
+}
+
+/** Non-throwing admission check + atomic consumption for matchmade lobby allocation.
+ * Pre-checks pause, global/host lobby caps, and global/host hourly create windows
+ * BEFORE mutating any counters so tickets remain queued cleanly if capacity is full. */
+export function tryAdmitMatchmakingLobby(ctx: Ctx, hostIdentity: Identity): boolean {
+  if (isAdmissionPaused(ctx)) return false;
+  let total = 0, hosted = 0;
+  for (const match of ctx.db.match.phase.filter("lobby")) {
+    total++;
+    if (match.host.isEqual(hostIdentity)) hosted++;
+    if (total >= ADMISSION_RULES.maxOpenLobbies || hosted >= ADMISSION_RULES.maxHostedLobbies) {
+      return false;
+    }
+  }
+  const hostKey = "host:create:" + hostIdentity.toHexString();
+  if (!canConsumeAdmissionWindow(ctx, "global:create", ADMISSION_WINDOWS.hourUs, ADMISSION_RULES.maxCreatesPerUtcHour)) {
+    return false;
+  }
+  if (!canConsumeAdmissionWindow(ctx, hostKey, ADMISSION_WINDOWS.hourUs, ADMISSION_RULES.maxHostCreatesPerUtcHour)) {
+    return false;
+  }
+  consumeAdmissionWindow(ctx, "global:create", ADMISSION_WINDOWS.hourUs, ADMISSION_RULES.maxCreatesPerUtcHour,
+    "Lobby creation rate limit reached; try again later");
+  consumeAdmissionWindow(ctx, hostKey, ADMISSION_WINDOWS.hourUs, ADMISSION_RULES.maxHostCreatesPerUtcHour,
+    "Your lobby creation rate limit is reached");
+  return true;
 }
 
 /** Same transaction as authoritative creation. Failure rolls back counters and

@@ -728,3 +728,93 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     closing=true;for(const c of conns)c.disconnect();
   }
 },120000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real matchmaking ticket lifecycle and atomic pre-seated lobby",async()=>{
+  // Runs against unmodified release DB; subscribes separately without mutating production client queries.
+  const conns:DbConnection[]=[];
+  let closing=false;
+  const errors:string[]=[];
+  const mmQueries=[
+    ...queries,
+    "SELECT * FROM my_matchmaking_tickets",
+  ];
+  async function connect(token?:string){
+    let identity="",authToken="",applied=false;
+    const conn=DbConnection.builder().withUri(host).withDatabaseName("sea-siege-runtime-ci").withToken(token)
+      .onConnect((_,id,t)=>{identity=id.toHexString();authToken=t;})
+      .onConnectError((_,err)=>errors.push(String(err)))
+      .onDisconnect((_,err)=>{if(!closing)errors.push(String(err));}).build();
+    conns.push(conn);
+    await until(()=>!!identity||errors.length>0,"matchmaking connect");
+    expect(errors).toEqual([]);
+    conn.subscriptionBuilder().onApplied(()=>{applied=true;}).onError(()=>errors.push("matchmaking subscription failed"))
+      .subscribe(mmQueries);
+    await until(()=>applied||errors.length>0,"matchmaking subscriptions");
+    expect(errors).toEqual([]);
+    return {conn,identity,token:authToken};
+  }
+  const rows=(c:DbConnection,name:string):any[]=>Array.from((c.db as any)[name].iter());
+  const ownerSql=(q:string)=>canarySql(q,"sea-siege-runtime-ci");
+  try{
+    ownerSql("UPDATE admission_control SET paused = false WHERE id = 0");
+    const playerA=await connect(), playerB=await connect(), guest=await connect();
+
+    await expect(playerA.conn.reducers.enqueueMatchmakingTicket({mode:"ranked",minSlots:2,maxSlots:2}))
+      .rejects.toThrow("Ranked matchmaking is not enabled");
+    await playerA.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    await until(()=>rows(playerA.conn,"myMatchmakingTickets").length===1,"playerA queued");
+    expect(rows(playerA.conn,"myMatchmakingTickets")[0].status).toBe("queued");
+    expect(rows(playerA.conn,"myMatchmakingTickets")[0].matchedMatchId).toBe(0n);
+    expect(rows(guest.conn,"myMatchmakingTickets")).toEqual([]);
+
+    await playerB.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    await until(()=>rows(playerA.conn,"myMatchmakingTickets")[0]?.status==="matched"&&
+      rows(playerB.conn,"myMatchmakingTickets")[0]?.status==="matched","atomic match formed");
+    const matchId=rows(playerA.conn,"myMatchmakingTickets")[0].matchedMatchId as bigint;
+    expect(matchId).toBeGreaterThan(0n);
+    expect(rows(playerB.conn,"myMatchmakingTickets")[0].matchedMatchId).toBe(matchId);
+
+    await until(()=>rows(playerA.conn,"myMatches").some(m=>m.id===matchId&&m.phase==="lobby")&&
+      rows(playerB.conn,"myMatches").some(m=>m.id===matchId&&m.phase==="lobby"),"pre-seated lobby visible");
+    expect(rows(playerA.conn,"myMemberships").some(m=>m.matchId===matchId)).toBe(true);
+    expect(rows(playerB.conn,"myMemberships").some(m=>m.matchId===matchId)).toBe(true);
+    expect(rows(guest.conn,"publicLobbies").some(l=>l.id===matchId)).toBe(false);
+    expect(ownerSql("SELECT ticket_id FROM matchmaking_ticket_expiry")[0]).toEqual([]);
+
+    // Same-token reconnect recovers matched ticket & pre-seated lobby.
+    const reloadA=await connect(playerA.token);
+    expect(reloadA.identity).toBe(playerA.identity);
+    expect(rows(reloadA.conn,"myMatchmakingTickets")).toEqual(rows(playerA.conn,"myMatchmakingTickets"));
+    expect(rows(reloadA.conn,"myMatches").some(m=>m.id===matchId&&m.phase==="lobby")).toBe(true);
+    await expect(playerA.conn.reducers.cancelMatchmakingTicket({
+      ticketId:rows(playerA.conn,"myMatchmakingTickets")[0].id,
+    })).rejects.toThrow("already matched");
+
+    // Cancel path: owner-only cancel disarms expiry timer and updates view.
+    await guest.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:4});
+    await until(()=>rows(guest.conn,"myMatchmakingTickets").length===1,"guest queued");
+    const guestTicketId=rows(guest.conn,"myMatchmakingTickets")[0].id as bigint;
+    await expect(playerB.conn.reducers.cancelMatchmakingTicket({ticketId:guestTicketId}))
+      .rejects.toThrow("Matchmaking ticket unavailable");
+    await guest.conn.reducers.cancelMatchmakingTicket({ticketId:guestTicketId});
+    await until(()=>rows(guest.conn,"myMatchmakingTickets")[0]?.status==="cancelled","guest cancelled");
+    expect(ownerSql("SELECT ticket_id FROM matchmaking_ticket_expiry")[0]).toEqual([]);
+
+    // Private matchmaking tables must deny direct SQL reads.
+    for(const token of [guest.token,playerA.token]){
+      for(const table of ["matchmaking_ticket","matchmaking_ticket_expiry"]){
+        const forbidden=await fetch(host+"/v1/database/sea-siege-runtime-ci/sql",{
+          method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
+          body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
+        });
+        expect(forbidden.ok,table).toBe(false);
+      }
+    }
+    expect(errors).toEqual([]);
+    console.log("REAL_MATCHMAKING: atomic enqueue/match, pre-seated lobby, reload persistence, owner-only cancel, private SQL denial passed");
+  }finally{
+    ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
+    closing=true;for(const c of conns)c.disconnect();
+  }
+},90000);

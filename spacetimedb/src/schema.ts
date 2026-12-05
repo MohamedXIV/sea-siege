@@ -542,6 +542,33 @@ export const playerStats = table(
   },
 );
 
+/** Private server-authoritative matchmaking tickets; never exposed globally. */
+export const matchmakingTicket = table(
+  { name: "matchmaking_ticket" },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    identity: t.identity().index("btree"),
+    mode: t.string(),
+    minSlots: t.u32(),
+    maxSlots: t.u32(),
+    status: t.string().index("btree"),
+    matchedMatchId: t.u64(),
+    createdAtUs: t.i64(),
+    expiresAtUs: t.i64(),
+  },
+);
+
+/** One-shot hard TTL expiry timer per queued ticket. Zero idle polling. */
+export const matchmakingTicketExpiry = table(
+  { name: "matchmaking_ticket_expiry" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    ticketId: t.u64().unique(),
+    deadlineUs: t.i64(),
+    scheduledAt: t.scheduleAt(),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -551,5 +578,6 @@ const spacetimedb = schema({
   attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
   retentionProgress, retentionSchedule, admissionWindow, admissionControl,
   playerAccount, playerProfile, playerMatchResult, playerStats,
+  matchmakingTicket, matchmakingTicketExpiry,
 });
 export default spacetimedb;
