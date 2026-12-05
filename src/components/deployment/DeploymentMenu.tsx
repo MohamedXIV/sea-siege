@@ -3,11 +3,11 @@ import { Anchor, ArrowLeft, ChevronRight, Copy, Crosshair, Radio, Settings2, Use
 import { Button } from "@/components/ui/button";
 import type { useSpacetime } from "@/network/useSpacetime";
 import { MatchBrowser } from "./MatchBrowser";
-import { LOBBY_CAPACITIES, phaseLabel, resumeLabel, type DeploymentMode } from "./deployment-model";
+import { LOBBY_CAPACITIES, phaseLabel, resumeLabel, browserMatches, type DeploymentMode } from "./deployment-model";
 
 type Session = ReturnType<typeof useSpacetime>;
-type Action = "quick"|"host"|"join"|"start";
-const ACTION_LABELS:Record<Action,string>={quick:"Preparing skirmish",host:"Creating lobby",join:"Joining match",start:"Deploying fleet"};
+type Action = "quick"|"host"|"join"|"start"|"cancel";
+const ACTION_LABELS:Record<Action,string>={quick:"Preparing skirmish",host:"Creating lobby",join:"Joining match",start:"Deploying fleet",cancel:"Cancelling lobby"};
 
 export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResume:()=>void;onSettings:(element:HTMLElement)=>void}) {
   const {activeMatch,activeMatchId,myMembership,identity,status,subscriptionStatus}=state;
@@ -103,11 +103,11 @@ export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResu
             <Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={()=>void run("host",createLobby)}><Users size={19} aria-hidden="true"/> {busy==="host"?"Creating lobby…":"Create lobby"}</Button>
             <p className="sea-note">At least two members are needed to start. The server checks membership.</p>
           </div>}
-          {mode==="join"&&<MatchBrowser matches={state.matches} currentId={currentId} disabled={!ready||!!busy} join={id=>void run("join",()=>state.joinMatch(id))}/>}
+          {mode==="join"&&<MatchBrowser matches={browserMatches(state.matches,state.myMatches)} currentId={currentId} disabled={!ready||!!busy} join={id=>void run("join",()=>state.joinMatch(id))}/>}
           {mode==="current"&&(current?<div className="sea-current-match">
             <div className="sea-current-code"><span className="sea-eyebrow">MATCH CODE</span><strong>{current.id.toString()}</strong><div>{phaseLabel(current.phase)} · {current.maxSlots} slots · {isHost?"Host":"Member"}</div></div>
             {currentPhase==="lobby"?<><Button type="button" variant="outline" disabled={!!busy} onClick={()=>void copyId()}><Copy size={16}/> {copied===currentId?"Code copied":"Copy lobby code"}</Button>
-              {isHost?<><p>Invite at least one other player. Start when your opponents are ready.</p><Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={()=>void run("start",()=>state.startMatch(current.id))}>{busy==="start"?"Deploying…":"Start match"}</Button></>:<p role="status" className="sea-note">Waiting for the host to start.</p>}</>:<Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={onResume}>{resumeLabel(current.phase,state.myFaction?.eliminated===true)}</Button>}
+              {isHost?<><p>Invite at least one other player. Start when your opponents are ready.</p><Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={()=>void run("start",()=>state.startMatch(current.id))}>{busy==="start"?"Deploying…":"Start match"}</Button><Button type="button" variant="outline" disabled={!ready||!!busy} onClick={()=>void run("cancel",()=>state.client.cancelLobby(current.id))}>Cancel lobby</Button></>:<p role="status" className="sea-note">Waiting for the host to start.</p>}</>:currentPhase==="cancelled"||currentPhase==="expired"?<p role="status" className="sea-note">{currentPhase==="expired"?"This lobby expired due to inactivity.":"The host cancelled this lobby."} No match result was recorded.</p>:<Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={onResume}>{resumeLabel(current.phase,state.myFaction?.eliminated===true)}</Button>}
           </div>:<div className="sea-empty"><Radio size={22} aria-hidden="true"/><strong>Waiting for match data</strong><span>The server has not provided an authorized match yet.</span><Button type="button" variant="outline" disabled={!!busy} onClick={()=>changeMode("join")}>Browse matches</Button></div>)}
         </div>
         <div className="sea-mission-status" role="status">{busy?ACTION_LABELS[busy]+"…":ready?"Ready for orders":"Waiting for server connection"}</div>

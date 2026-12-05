@@ -2,13 +2,12 @@ import { useMemo, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { validateMatchIdInput } from "@/network/match-id-validation";
-import type { SpacetimeClientState } from "@/network/spacetime-client";
-import { filterMatches, pageMatches, phaseLabel, type MatchFilter } from "./deployment-model";
+import { filterMatches, pageMatches, phaseLabel, type MatchFilter, type BrowserMatch } from "./deployment-model";
 
 const filters: readonly {id:MatchFilter;label:string}[] = [{id:"lobby",label:"Lobbies"},{id:"active",label:"In progress"},{id:"finished",label:"History"}];
 
 export function MatchBrowser({matches, currentId, disabled, join}:{
-  matches:SpacetimeClientState["matches"]; currentId:bigint|null; disabled:boolean; join:(id:bigint)=>void;
+  matches:BrowserMatch[]; currentId:bigint|null; disabled:boolean; join:(id:bigint)=>void;
 }) {
   const [filter,setFilter]=useState<MatchFilter>("lobby");
   const [search,setSearch]=useState("");
@@ -37,11 +36,11 @@ export function MatchBrowser({matches, currentId, disabled, join}:{
     <div className="sea-list-heading"><span><Users size={15} aria-hidden="true"/> {filtered.length} {filter==="lobby"?"lobbies":"matches"}</span><span>Newest first</span></div>
     <div className="sea-match-list" aria-label="Match browser">
       {!result.rows.length?<div className="sea-empty"><Users size={24} aria-hidden="true"/><strong>No matching {filter==="lobby"?"lobbies":"matches"}</strong><span>{search?"Try another ID.":"Choose another filter or host a new lobby."}</span></div>:result.rows.map(m=><div key={m.id.toString()} className="sea-match-row">
-        <div className="sea-match-id"><strong>Match #{m.id.toString()}</strong><small>{phaseLabel(m.phase)} · {m.maxSlots} slots</small></div>
-        <Button type="button" variant="outline" disabled={disabled} onClick={()=>join(m.id)}>{currentId===m.id?"Return":m.phase==="lobby"?"Join":"Open"}</Button>
+        <div className="sea-match-id"><strong>Match #{m.id.toString()}</strong><small>{phaseLabel(m.phase)} · {m.occupiedSlots===undefined?m.maxSlots:m.occupiedSlots+"/"+m.maxSlots} slots</small></div>
+        <Button type="button" variant="outline" disabled={disabled} onClick={()=>join(m.id)}>{currentId===m.id?"Return":m.mine?"Open":m.phase==="lobby"?"Join":"Open"}</Button>
       </div>)}
     </div>
     <div className="sea-browser-footer"><Button type="button" variant="outline" aria-label="Previous page" disabled={result.page===0} onClick={()=>setPage(result.page-1)}><ChevronLeft size={16}/></Button><span>Page {result.page+1} / {result.pages}</span><Button type="button" variant="outline" aria-label="Next page" disabled={result.page+1>=result.pages} onClick={()=>setPage(result.page+1)}><ChevronRight size={16}/></Button></div>
-    <p className="sea-note">The server checks admission. Active and finished matches are available only where access is permitted.</p>
+    <p className="sea-note">The server checks admission. In-progress matches and history are from your authorized personal match list.</p>
   </div>;
 }
