@@ -4,22 +4,28 @@ import spacetimedb, { combatSchedule } from "./schema.ts";
 import { decodeTerrainChunks } from "./sim/navigation.ts";
 import { matchStillActive } from "./sim/match-outcome.ts";
 import { dispatchAim, dispatchFire, type WeaponSource } from "./sim/combat-command-dispatch.ts";
-import { structureOnline, type StructureKind } from "./sim/construction.ts";
+import { prepareStructureOnline, type StructureKind } from "./sim/construction.ts";
 import { boundedDeltaSeconds, SHIP_MOTION_RULES } from "./sim/ship-motion.ts";
 import {
   advanceTurret, desiredBearing, type TurretKind,
 } from "./sim/turret-aim.ts";
 import {
-  COMBAT_RULES, advanceProjectile, terrainLineOfSight, weaponDefinition,
+  COMBAT_RULES, prepareProjectileStep, terrainLineOfSight, weaponDefinition,
   type CombatBody,
 } from "./sim/combat.ts";
 import {
   ATTACK_RULES, dispatchAttackOrder, planAttackStep, type AttackableTarget,
 } from "./sim/attack-order.ts";
 import { dispatchMovement } from "./sim/world-command-dispatch.ts";
+import { createThreatRouting, type CellPenalty } from "./sim/bot-threat-navigation.ts";
 import { mayControlFaction } from "./sim/faction-ownership.ts";
 import { chooseDefenseTarget } from "./sim/defense-targeting.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
+import { cancelMatchConstruction } from "./match-cleanup.ts";
+import { queueTerminalCompaction } from "./retention-scheduler.ts";
+import { recordAuthoritativeMatchResults } from "./player-stats.ts";
+import { recordCompetitiveAssessment } from "./competitive-eligibility.ts";
+import { recordEliminationBatch, recordMatchPlacements } from "./match-placements.ts";
 
 
 /**
@@ -69,8 +75,10 @@ export const aimWeapon = spacetimedb.reducer(
       upsertAim: (type,id,angle) => {
         const current = Array.from(ctx.db.turretAim.matchId.filter(matchId))
           .find(row => row.sourceType === type && row.sourceId === id);
-        if (current) ctx.db.turretAim.id.update({ ...current, desiredAngleDeg: angle });
-        else ctx.db.turretAim.insert({
+        if(current){
+          if(current.desiredAngleDeg!==angle)
+            ctx.db.turretAim.id.update({...current,desiredAngleDeg:angle});
+        }else ctx.db.turretAim.insert({
           id: 0n, matchId, sourceType: type, sourceId: id, desiredAngleDeg: angle,
         });
       },
@@ -336,9 +344,9 @@ export const advanceCombat = spacetimedb.reducer(
       }
       const surviving = Array.from(ctx.db.structure.matchId.filter(matchId));
       const shapes = surviving.map(row => ({ ...row, kind: row.kind as StructureKind }));
+      const online=prepareStructureOnline(shapes,config.mapCells);
       for (const st of surviving) {
-        const connected = structureOnline({ ...st, kind: st.kind as StructureKind },
-          shapes, config.mapCells);
+        const connected = online({ ...st, kind: st.kind as StructureKind });
         if (st.connected !== connected) ctx.db.structure.id.update({ ...st, connected });
       }
     }
@@ -349,8 +357,9 @@ export const advanceCombat = spacetimedb.reducer(
       const cores = Array.from(ctx.db.structure.matchId.filter(matchId))
         .filter((row) => row.kind === "command_core" && row.hp > 0);
       const living = new Set(cores.map((row) => row.ownerSlot));
-      for (const faction of factions) {
-        if (living.has(faction.slot) || faction.eliminated) continue;
+      const newlyEliminated = factions.filter(faction => !living.has(faction.slot) && !faction.eliminated);
+      if (newlyEliminated.length) recordEliminationBatch(ctx, matchId, newlyEliminated);
+      for (const faction of newlyEliminated) {
         ctx.db.factionState.id.update({ ...faction, eliminated: true });
         for (const ship of Array.from(ctx.db.ship.matchId.filter(matchId)))
           if (ship.ownerSlot === faction.slot) destroyShip(ship.id);
@@ -377,6 +386,9 @@ export const advanceCombat = spacetimedb.reducer(
           Array.from(ctx.db.materialBalance.matchId.filter(matchId)),
         )) ctx.db.matchFinalStanding.insert({ id: 0n, matchId, ...row });
       }
+      recordMatchPlacements(ctx, matchId);
+      recordCompetitiveAssessment(ctx, matchId);
+      recordAuthoritativeMatchResults(ctx, matchId);
       // Cancel the one-shot deadline when combat has already decided the match.
       for (const pending of Array.from(ctx.db.matchDeadline.matchId.filter(matchId)))
         ctx.db.matchDeadline.scheduledId.delete(pending.scheduledId);
@@ -387,6 +399,7 @@ export const advanceCombat = spacetimedb.reducer(
         ctx.db.motionSchedule.scheduledId.delete(job.scheduledId);
       for (const job of Array.from(ctx.db.botSchedule.matchId.filter(matchId)))
         ctx.db.botSchedule.scheduledId.delete(job.scheduledId);
+      cancelMatchConstruction(ctx,matchId);
       for (const job of Array.from(ctx.db.projectile.matchId.filter(matchId)))
         ctx.db.projectile.id.delete(job.id);
       for (const job of Array.from(ctx.db.turretAim.matchId.filter(matchId)))
@@ -395,6 +408,7 @@ export const advanceCombat = spacetimedb.reducer(
         ctx.db.attackOrder.shipId.delete(job.shipId);
       for (const event of Array.from(ctx.db.combatImpact.matchId.filter(matchId)))
         ctx.db.combatImpact.id.delete(event.id);
+      queueTerminalCompaction(ctx, matchId);
     }
     if (!ctx.senderAuth.isInternal) throw new Error("Combat scheduler is internal-only");
     const timer = ctx.db.combatSchedule.scheduledId.find(arg.scheduledId);
@@ -443,15 +457,31 @@ export const advanceCombat = spacetimedb.reducer(
       attackTerrain = decodeTerrainChunks(
         world.mapCells, Array.from(ctx.db.worldChunk.matchId.filter(timer.matchId)),
       );
-      attackEnvironment = {
-        mapCells: world.mapCells, terrain: attackTerrain,
-        vessels: Array.from(ctx.db.ship.matchId.filter(timer.matchId))
-          .map(v => ({ id: v.id, x: v.x, y: v.y, radius: v.radiusCells })),
-        footprints: Array.from(ctx.db.structure.matchId.filter(timer.matchId))
-          .filter(row => row.channel === "surface")
-          .map(row => ({ x: row.gridX, y: row.gridY, width: row.width, height: row.height })),
-      };
+      // Collision geometry is only needed for an actual chase re-path.
+      // Aiming, fire and fixed-defense scans don't need these extra arrays.
     }
+    const getAttackEnvironment=()=>attackEnvironment??=( {
+      mapCells:attackMapCells,terrain:attackTerrain!,
+      vessels:Array.from(ctx.db.ship.matchId.filter(timer.matchId))
+        .map(v=>({id:v.id,x:v.x,y:v.y,radius:v.radiusCells})),
+      footprints:Array.from(ctx.db.structure.matchId.filter(timer.matchId))
+        .filter(row=>row.channel==="surface")
+        .map(row=>({x:row.gridX,y:row.gridY,width:row.width,height:row.height})),
+    });
+    const factionsBySlot=new Map(Array.from(ctx.db.factionState.matchId.filter(timer.matchId))
+      .map(row=>[row.slot,row] as const));
+    // Only engagements write these tables before the turret/projectile phase.
+    // Keep local counts/groups current as the same ports commit mutations.
+    const initialAims=Array.from(ctx.db.turretAim.matchId.filter(timer.matchId));
+    const aimsBySource=new Map<string,typeof initialAims>();
+    const aimKey=(type:string,id:bigint)=>type+":"+id.toString();
+    for(const aim of initialAims){
+      const key=aimKey(aim.sourceType,aim.sourceId);
+      const group=aimsBySource.get(key)??[];
+      group.push(aim);aimsBySource.set(key,group);
+    }
+    let projectileCount:number|undefined;
+    let threatForSlot:((slot:number)=>CellPenalty|undefined)|undefined;
     const ensureMotionTick = (): void => {
       if (Array.from(ctx.db.motionSchedule.matchId.filter(timer.matchId)).length) return;
       ctx.db.motionSchedule.insert({
@@ -514,18 +544,25 @@ export const advanceCombat = spacetimedb.reducer(
         faction, source, desiredAngleDeg: desiredBearing(source, target),
       }, {
         clearAim: (type, id) => {
-          for (const aim of Array.from(ctx.db.turretAim.matchId.filter(timer.matchId)))
-            if (aim.sourceType === type && aim.sourceId === id)
-              ctx.db.turretAim.id.delete(aim.id);
+          const key=aimKey(type,id);
+          for(const aim of aimsBySource.get(key)??[])ctx.db.turretAim.id.delete(aim.id);
+          aimsBySource.delete(key);
         },
         upsertAim: (type, id, angle) => {
-          const current = Array.from(ctx.db.turretAim.matchId.filter(timer.matchId))
-            .find(row => row.sourceType === type && row.sourceId === id);
-          if (current) ctx.db.turretAim.id.update({ ...current, desiredAngleDeg: angle });
-          else ctx.db.turretAim.insert({
-            id: 0n, matchId: timer.matchId, sourceType: type,
-            sourceId: id, desiredAngleDeg: angle,
-          });
+          const key=aimKey(type,id);
+          const group=aimsBySource.get(key);
+          const current=group?.[0];
+          if(current){
+            if(current.desiredAngleDeg!==angle){
+              const next={...current,desiredAngleDeg:angle};
+              ctx.db.turretAim.id.update(next);
+              group![0]=next;
+            }
+          }else{
+            const next=ctx.db.turretAim.insert({id:0n,matchId:timer.matchId,
+              sourceType:type,sourceId:id,desiredAngleDeg:angle});
+            aimsBySource.set(key,[next]);
+          }
         },
         ensureCombatTick: () => {},
       });
@@ -534,7 +571,7 @@ export const advanceCombat = spacetimedb.reducer(
       dispatchFire({
         faction, source, target, nowUs, terrain: attackTerrain!,
         mapCells: attackMapCells, targetVisible: true,
-        projectileCount: Array.from(ctx.db.projectile.matchId.filter(timer.matchId)).length,
+        projectileCount: projectileCount??=Array.from(ctx.db.projectile.matchId.filter(timer.matchId)).length,
       }, {
         markFired: (_, atUs) => {
           if (source.type === "ship") {
@@ -547,7 +584,10 @@ export const advanceCombat = spacetimedb.reducer(
             if (row) ctx.db.structure.id.update({ ...row, lastFiredAtUs: atUs });
           }
         },
-        insertProjectile: shot => { ctx.db.projectile.insert({ id: 0n, ...shot }); },
+        insertProjectile: shot => {
+          ctx.db.projectile.insert({id:0n,...shot});
+          projectileCount!++;
+        },
         ensureCombatTick: () => {},
       });
     };
@@ -558,8 +598,7 @@ export const advanceCombat = spacetimedb.reducer(
         continue;
       }
       const weapon = weaponDefinition(vessel.kind);
-      const faction = Array.from(ctx.db.factionState.matchId.filter(timer.matchId))
-        .find(row => row.slot === vessel.ownerSlot);
+      const faction = factionsBySlot.get(vessel.ownerSlot);
       if (!weapon || !faction || faction.eliminated) {
         ctx.db.attackOrder.shipId.delete(order.shipId);
         continue;
@@ -585,7 +624,9 @@ export const advanceCombat = spacetimedb.reducer(
           };
         }
       }
+      // planAttackStep ignores LOS outside weapon range; skip that ray.
       const lineOfSight = Boolean(target && attackTerrain &&
+        Math.hypot(vessel.x-target.x,vessel.y-target.y)<=Math.min(weapon.range,weapon.vision)&&
         terrainLineOfSight(
           { x: vessel.x, y: vessel.y }, { x: target.x, y: target.y },
           attackTerrain, attackMapCells,
@@ -612,16 +653,25 @@ export const advanceCombat = spacetimedb.reducer(
         // owns the actual approach; the combat tick keeps re-evaluating range.
         if (!ctx.db.shipRoute.shipId.find(vessel.id) && nowUs >= order.nextChaseAtUs) {
           let issued = false;
+          if(capability.controller==="bot"&&!threatForSlot){
+            const hardSlots=new Set(Array.from(ctx.db.botController.matchId.filter(timer.matchId))
+              .filter(row=>row.difficulty==="hard").map(row=>row.slot));
+            threatForSlot=createThreatRouting(attackTerrain!,attackMapCells,activeCannons,hardSlots);
+          }
+          const cellPenalty=capability.controller==="bot"?threatForSlot?.(faction.slot):undefined;
           for (const destination of plan.destinations) {
             const moved = dispatchMovement({
               faction: capability, ship: vessel, destination,
-              environment: attackEnvironment!, destinationVisible: true,
+              environment: getAttackEnvironment(), destinationVisible: true, cellPenalty,
             }, movementPorts(vessel.id));
-            if (moved.ok) { issued = true; break; }
+            // A successful zero-length move does not represent a chase.
+            if (moved.ok && ctx.db.shipRoute.shipId.find(vessel.id)) { issued = true; break; }
+            if (moved.ok) break;
           }
           ctx.db.attackOrder.shipId.update({
             ...order,
-            nextChaseAtUs: nowUs + (issued ? ATTACK_RULES.chaseRepathUs : 1_000_000n),
+            nextChaseAtUs: nowUs + (issued ? ATTACK_RULES.chaseRepathUs :
+              capability.controller==="bot" ? ATTACK_RULES.botFailedRepathUs : ATTACK_RULES.humanFailedRepathUs),
           });
         }
         continue;
@@ -657,9 +707,8 @@ export const advanceCombat = spacetimedb.reducer(
         y: body.entityType === "ship" ? body.y : body.y + body.height / 2,
         hp: body.hp,
       }));
-      const factions = Array.from(ctx.db.factionState.matchId.filter(timer.matchId));
       for (const cannon of activeCannons) {
-        const faction = factions.find(row => row.slot === cannon.ownerSlot);
+        const faction = factionsBySlot.get(cannon.ownerSlot);
         if (!faction || faction.eliminated) continue;
         const source: WeaponSource = {
           type: "structure", id: cannon.id, matchId: timer.matchId,
@@ -679,7 +728,7 @@ export const advanceCombat = spacetimedb.reducer(
       }
     }
 
-    const aiming = Array.from(ctx.db.turretAim.matchId.filter(timer.matchId))
+    const aiming = [...aimsBySource.values()].flat()
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     for (const order of aiming) {
       const vessel = order.sourceType === "ship" ? ctx.db.ship.id.find(order.sourceId) : undefined;
@@ -707,15 +756,18 @@ export const advanceCombat = spacetimedb.reducer(
     }
     const projectiles = Array.from(ctx.db.projectile.matchId.filter(timer.matchId))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    let changedStructure = false;
+    let lostSurface = false;
+    let lostCore = false;
+    let stepProjectile:ReturnType<typeof prepareProjectileStep>|undefined;
     for (const row of projectiles) {
-      // Re-read bodies after each impact to avoid double-counting dead targets.
-      const bodies = combatBodies(timer.matchId);
-      const output = advanceProjectile({
+      // A projectile in free flight does not mutate collision bodies.
+      // Re-read only after a real impact, including lethal/splash damage.
+      stepProjectile ??= prepareProjectileStep(combatBodies(timer.matchId));
+      const output = stepProjectile({
         x: row.x, y: row.y, vx: row.vx, vy: row.vy,
         sourceFaction: row.sourceFaction, damage: row.damage, splash: row.splash,
         structureMultiplier: row.structureMultiplier, remainingRange: row.remainingRange,
-      }, seconds, bodies);
+      }, seconds);
       if (!output.next) {
         // Never approximate an impact from the last displayed position. At a
         // hit use the actual swept server collision point; on range expiry
@@ -733,6 +785,7 @@ export const advanceCombat = spacetimedb.reducer(
         });
       }
       if (output.impact) {
+        stepProjectile = undefined;
         for (const hit of output.impact.hits) {
           if (hit.entityType === "ship") {
             const vessel = ctx.db.ship.id.find(hit.id);
@@ -742,9 +795,11 @@ export const advanceCombat = spacetimedb.reducer(
           } else {
             const structure = ctx.db.structure.id.find(hit.id);
             if (!structure) continue;
-            if (hit.damage >= structure.hp) destroyStructure(hit.id);
-            else ctx.db.structure.id.update({ ...structure, hp: structure.hp - hit.damage });
-            changedStructure = true;
+            if(hit.damage>=structure.hp){
+              if(structure.channel==="surface")lostSurface=true;
+              if(structure.kind==="command_core")lostCore=true;
+              destroyStructure(hit.id);
+            }else ctx.db.structure.id.update({...structure,hp:structure.hp-hit.damage});
           }
         }
       }
@@ -754,10 +809,10 @@ export const advanceCombat = spacetimedb.reducer(
         remainingRange: output.next.remainingRange,
       });
     }
-    if (changedStructure) {
-      reconcileSupport(timer.matchId);
-      reconcileEliminations(timer.matchId);
-    }
+    // HP-only damage cannot change deck connectivity or the set of living
+    // cores. Preserve end-of-projectile-batch reconciliation on topology loss.
+    if(lostSurface)reconcileSupport(timer.matchId);
+    if(lostCore)reconcileEliminations(timer.matchId);
     const remaining = Array.from(ctx.db.projectile.matchId.filter(timer.matchId)).length;
     const pendingAim = Array.from(ctx.db.turretAim.matchId.filter(timer.matchId)).length;
     const pendingAttacks = Array.from(ctx.db.attackOrder.matchId.filter(timer.matchId)).length;

@@ -69,6 +69,8 @@ export const myStructures = spacetimedb.view(
   { name: "my_structures", public: true },
   t.array(structure.rowType),
   (ctx) => Array.from(ctx.db.matchMember.identity.filter(ctx.sender)).flatMap(member => {
+    const match=ctx.db.match.id.find(member.matchId);
+    if(match?.phase!=="lobby"&&match?.phase!=="active")return [];
     const faction = Array.from(ctx.db.factionState.factionKey.filter(member.factionKey))
       .find(row => row.matchId === member.matchId &&
         row.slot === member.slot && row.controller === "human");

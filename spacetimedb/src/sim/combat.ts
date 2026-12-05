@@ -112,11 +112,20 @@ function isCoveredSurface(body: StructureCombatBody, all: readonly CombatBody[])
     body.x + body.width <= other.x + other.width &&
     body.y + body.height <= other.y + other.height);
 }
+function exposedBodies(bodies:readonly CombatBody[]):CombatBody[]{
+  // Coverage is independent of projectile faction and heading. Compute it
+  // once per unchanged snapshot, not for every deck of every projectile.
+  const mounted=bodies.filter(b=>b.entityType==='structure'&&b.kind!=='platform'&&
+    b.kind!=='command_core'&&b.hp>0);
+  return bodies.filter(b=>b.hp>0&&(b.entityType!=='structure'||!isCoveredSurface(b,mounted)));
+}
 export function firstProjectileHit(from: Point, to: Point, faction: number, bodies: readonly CombatBody[]): ProjectileHit | null {
+  return firstExposedHit(from,to,faction,exposedBodies(bodies));
+}
+function firstExposedHit(from:Point,to:Point,faction:number,bodies:readonly CombatBody[]):ProjectileHit|null{
   let best: ProjectileHit | null = null;
   for (const body of bodies) {
     if (body.faction === faction || body.hp <= 0) continue;
-    if (body.entityType === 'structure' && isCoveredSurface(body, bodies)) continue;
     const t = body.entityType === 'ship'
       ? firstSegmentCircle(from, to, body, body.radius) : firstSegmentRect(from, to, body);
     if (t === null) continue;
@@ -144,9 +153,11 @@ export function armorDamage(base: number, kind: string, entityType: CombatBody['
     Math.round(raw));
 }
 export function resolveImpact(hit: ProjectileHit, projectile: ProjectileState, bodies: readonly CombatBody[]): Impact {
+  return resolveExposedImpact(hit,projectile,exposedBodies(bodies));
+}
+function resolveExposedImpact(hit:ProjectileHit,projectile:ProjectileState,bodies:readonly CombatBody[]):Impact{
   const point = { x: hit.x, y: hit.y };
   const impacted = bodies.filter(body => body.hp > 0 && body.faction !== projectile.sourceFaction &&
-    (body.entityType !== 'structure' || !isCoveredSurface(body, bodies)) &&
     ((body.id === hit.body.id && body.entityType === hit.body.entityType) ||
       (projectile.splash > 0 && distanceToBody(point, body) <= projectile.splash)));
   impacted.sort((a, b) => a.entityType.localeCompare(b.entityType) ||
@@ -159,6 +170,16 @@ export function resolveImpact(hit: ProjectileHit, projectile: ProjectileState, b
 /** Swept server impact-time collision at current vessel/structure positions. */
 export function advanceProjectile(p: ProjectileState, seconds: number, bodies: readonly CombatBody[]):
   { next: ProjectileState | null; impact: Impact | null } {
+  return prepareProjectileStep(bodies)(p,seconds);
+}
+/** Reuse only while geometry AND HP remain unchanged. A real impact
+ * invalidates this snapshot before the next projectile is evaluated. */
+export function prepareProjectileStep(bodies:readonly CombatBody[]){
+  const exposed=exposedBodies(bodies);
+  return (p:ProjectileState,seconds:number)=>advanceExposedProjectile(p,seconds,exposed);
+}
+function advanceExposedProjectile(p:ProjectileState,seconds:number,bodies:readonly CombatBody[]):
+  {next:ProjectileState|null;impact:Impact|null}{
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > 0.25) throw new RangeError('Invalid combat dt');
   if (![p.x,p.y,p.vx,p.vy,p.remainingRange,p.damage,p.splash,p.structureMultiplier].every(Number.isFinite) ||
     p.remainingRange < 0) throw new RangeError('Invalid projectile state');
@@ -167,8 +188,8 @@ export function advanceProjectile(p: ProjectileState, seconds: number, bodies: r
   if (speed <= 0) throw new RangeError('Invalid projectile velocity');
   const distance = Math.min(speed * seconds, p.remainingRange);
   const target = { x: p.x + p.vx / speed * distance, y: p.y + p.vy / speed * distance };
-  const hit = firstProjectileHit(p, target, p.sourceFaction, bodies);
-  if (hit) return { next: null, impact: resolveImpact(hit, p, bodies) };
+  const hit = firstExposedHit(p, target, p.sourceFaction, bodies);
+  if (hit) return { next: null, impact: resolveExposedImpact(hit, p, bodies) };
   if (distance >= p.remainingRange - 1e-9) return { next: null, impact: null };
   return { next: { ...p, x: target.x, y: target.y, remainingRange: p.remainingRange - distance }, impact: null };
 }

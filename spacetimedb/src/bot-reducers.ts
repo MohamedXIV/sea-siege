@@ -1,5 +1,7 @@
 import { t, SenderError } from "spacetimedb/server";
 import spacetimedb from "./schema.ts";
+import { renewLobbyExpiry, requireLobbyWithinDeadline } from "./lobby-lifecycle.ts";
+import { requireAdmissionOpen } from "./match-admission.ts";
 import { BOT_RULES, type BotDifficulty } from "./sim/bot-policy.ts";
 import { firstFreeSlot, deriveBotSeed } from "./sim/bot-seats.ts";
 import { factionKey } from "./sim/faction-ownership.ts";
@@ -18,9 +20,13 @@ export const addBot = spacetimedb.reducer(
     const match = ctx.db.match.id.find(matchId);
     if (!match || match.phase !== "lobby") throw new SenderError("Lobby unavailable");
     if (!match.host.isEqual(ctx.sender)) throw new SenderError("Only the host may add bots");
+    if (ctx.db.matchOrigin.matchId.find(matchId)?.source === "ranked_matchmaking")
+      throw new SenderError("Ranked roster is locked");
+    requireLobbyWithinDeadline(ctx, matchId);
     if (!Object.prototype.hasOwnProperty.call(BOT_RULES.difficulties, difficulty))
       throw new SenderError("Invalid bot difficulty");
 
+    requireAdmissionOpen(ctx);
     const factions = Array.from(ctx.db.factionState.matchId.filter(matchId));
     const slot = firstFreeSlot(match.maxSlots, factions.map(row => row.slot));
     if (slot === null) throw new SenderError("Lobby full");
@@ -60,6 +66,7 @@ export const addBot = spacetimedb.reducer(
         completeAtUs: ctx.timestamp.microsSinceUnixEpoch,
       });
     }
+    renewLobbyExpiry(ctx, matchId);
     const x = spawn.gridX - 1.5, y = spawn.gridY + 1.5;
     ctx.db.ship.insert({
       id: 0n, matchId, ownerSlot: slot, factionKey: key,
@@ -79,6 +86,9 @@ export const removeBot = spacetimedb.reducer(
     const match = ctx.db.match.id.find(matchId);
     if (!match || match.phase !== "lobby") throw new SenderError("Lobby unavailable");
     if (!match.host.isEqual(ctx.sender)) throw new SenderError("Only the host may remove bots");
+    if (ctx.db.matchOrigin.matchId.find(matchId)?.source === "ranked_matchmaking")
+      throw new SenderError("Ranked roster is locked");
+    requireLobbyWithinDeadline(ctx, matchId);
     const faction = Array.from(ctx.db.factionState.matchId.filter(matchId))
       .find(row => row.slot === slot && row.controller === "bot");
     if (!faction) throw new SenderError("Bot faction unavailable");
@@ -95,5 +105,6 @@ export const removeBot = spacetimedb.reducer(
       if (balance.ownerSlot === slot) ctx.db.materialBalance.id.delete(balance.id);
     }
     ctx.db.factionState.id.delete(faction.id);
+    renewLobbyExpiry(ctx, matchId);
   },
 );
