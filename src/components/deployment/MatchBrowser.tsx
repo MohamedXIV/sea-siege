@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { validateMatchIdInput } from "@/network/match-id-validation";
-import { filterMatches, pageMatches, phaseLabel, type MatchFilter, type BrowserMatch } from "./deployment-model";
+import { filterMatches, pageMatches, phaseLabel, matchCountLabel, type MatchFilter, type BrowserMatch } from "./deployment-model";
 
 const filters: readonly {id:MatchFilter;label:string}[] = [{id:"lobby",label:"Lobbies"},{id:"active",label:"In progress"},{id:"finished",label:"History"}];
 
@@ -33,7 +33,7 @@ export function MatchBrowser({matches, currentId, disabled, join}:{
       <div className="sea-filter-buttons" role="group" aria-label="Match phase">{filters.map(item=><Button key={item.id} type="button" variant="outline" aria-pressed={filter===item.id} onClick={()=>{setFilter(item.id);setPage(0)}}>{item.label}</Button>)}</div>
       <label className="sea-search"><Search size={15} aria-hidden="true"/><input aria-label="Filter match IDs" placeholder="Filter ID" value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}}/></label>
     </div>
-    <div className="sea-list-heading"><span><Users size={15} aria-hidden="true"/> {filtered.length} {filter==="lobby"?"lobbies":"matches"}</span><span>Newest first</span></div>
+    <div className="sea-list-heading"><span><Users size={15} aria-hidden="true"/> {matchCountLabel(filtered.length,filter)}</span><span>Newest first</span></div>
     <div className="sea-match-list" aria-label="Match browser">
       {!result.rows.length?<div className="sea-empty"><Users size={24} aria-hidden="true"/><strong>No matching {filter==="lobby"?"lobbies":"matches"}</strong><span>{search?"Try another ID.":"Choose another filter or host a new lobby."}</span></div>:result.rows.map(m=><div key={m.id.toString()} className="sea-match-row">
         <div className="sea-match-id"><strong>Match #{m.id.toString()}</strong><small>{phaseLabel(m.phase)} · {m.occupiedSlots===undefined?m.maxSlots:m.occupiedSlots+"/"+m.maxSlots} slots</small></div>
