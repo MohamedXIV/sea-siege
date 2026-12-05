@@ -42,7 +42,7 @@ export default function App() {
       </div>
 
       {showResults ? (
-        <MatchResultOverlay
+        <MatchResultOverlay key={gameState.activeMatch?.id.toString()}
           state={gameState}
           onDeployment={() => setMenuOpenedForMatch(activeMatch?.id ?? null)}
         />

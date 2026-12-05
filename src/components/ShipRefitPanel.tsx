@@ -57,7 +57,19 @@ export function ShipRefitPanel({
   };
 
   return (
-    <details className="sea-inspector-well sea-refits mt-1">
+    <details className="sea-inspector-well sea-refits mt-1" onToggle={event=>{
+      const details=event.currentTarget;
+      if(!details.open)return;
+      const sheet=details.closest<HTMLElement>(".sea-selection-sheet");
+      if(!sheet)return;
+      const bounds=sheet.getBoundingClientRect();
+      const content=details.getBoundingClientRect();
+      // Reveal the expanded section inside the inspector, never scroll the
+      // battlefield/page or move keyboard focus from the summary.
+      const top=content.top-bounds.top;
+      const bottom=content.bottom-(bounds.top+sheet.clientHeight);
+      if(bottom>0)sheet.scrollTop+=Math.max(0,Math.min(top,bottom));
+    }}>
       <summary className="sea-refit-summary text-[11px] font-semibold uppercase tracking-wide text-sky-300">
         Workshop Refits
       </summary>

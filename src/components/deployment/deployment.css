@@ -120,3 +120,15 @@
 .sea-lobby-seat{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:space-between;border-top:1px solid var(--ss-frame-low);padding:5px;font-size:12px;color:#c4ced2}
 .sea-lobby-bot-controls{display:flex;align-items:end;gap:6px;flex-wrap:wrap}
 .sea-lobby-bot-controls .sea-difficulty-select{flex:1;min-width:120px}
+
+/* Host actions stay outside the scrollable roster at landscape sizes. */
+.sea-lobby-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:8px;flex:none;border-top:1px solid var(--ss-frame-mid);padding-top:8px}
+.sea-lobby-actions [data-slot=button]{min-height:44px;height:auto;white-space:normal}
+@media(min-width:560px){
+  .sea-industrial .sea-mission-panel[data-host-lobby=true]{overflow:hidden}
+  .sea-mission-panel[data-host-lobby=true] .sea-mission-content{flex:1 1 auto;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px;align-content:start}
+}
+@media(max-height:520px) and (min-width:560px){
+  .sea-mission-panel[data-host-lobby=true] .sea-mission-status{display:none}
+  .sea-lobby-actions{gap:6px;padding-top:4px}
+}

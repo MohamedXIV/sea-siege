@@ -25,7 +25,7 @@ export function MatchResultOverlay({
   onDeployment: () => void;
 }) {
   const match = state.activeMatch;
-  const [difficulty,setDifficulty]=useState<BotDifficulty>(DEFAULT_AI_DIFFICULTY);
+  const [difficulty,setDifficulty]=useState<BotDifficulty>(()=>match?spacetimeClient.getRematchDifficulty(match.id):DEFAULT_AI_DIFFICULTY);
   const [pending, setPending] = useState<"ai" | "lobby" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -42,7 +42,7 @@ export function MatchResultOverlay({
   const keepFocusInDialog = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Tab") return;
     const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), [href], input:not(:disabled), [tabindex]:not([tabindex="-1"])'
+      'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
     ) ?? []).filter(element => element.getClientRects().length > 0);
     if (!controls.length) { event.preventDefault(); return; }
     const first = controls[0]!;

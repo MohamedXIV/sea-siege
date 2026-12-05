@@ -1,4 +1,5 @@
 import {DEFAULT_AI_DIFFICULTY,isBotDifficulty,type BotDifficulty} from "./skirmish-options";
+import {skirmishPreferenceKey,rememberSkirmish,rematchDifficulty} from "./skirmish-preferences";
 import { readAndroidServerConfig } from "./android-server-config";
 import { MATCH_CAPACITY, validMatchCapacity } from "../../spacetimedb/src/sim/capacity-policy";
 import {
@@ -706,11 +707,19 @@ export class SpacetimeClient {
       }
       await conn.reducers.addBot({ matchId, difficulty });
       await conn.reducers.startMatch({ matchId });
+      if(this.identity&&this.connectionGeneration===generation&&this.conn===conn){
+        try{rememberSkirmish(localStorage,skirmishPreferenceKey(this.host,this.database,this.identity),matchId,difficulty)}catch{/* no browser storage */}
+      }
       this.setActiveMatchId(matchId);
       return matchId;
     } finally {
       this.quickPlayPending = false;
     }
+  }
+
+  getRematchDifficulty(matchId:bigint):BotDifficulty{
+    if(!this.identity)return DEFAULT_AI_DIFFICULTY;
+    try{return rematchDifficulty(localStorage,skirmishPreferenceKey(this.host,this.database,this.identity),matchId)}catch{return DEFAULT_AI_DIFFICULTY}
   }
 
   async addLobbyBot(matchId:bigint,difficulty:BotDifficulty):Promise<void>{
