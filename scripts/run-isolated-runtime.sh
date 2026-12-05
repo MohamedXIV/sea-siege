@@ -30,8 +30,22 @@ for prefix in . ./spacetimedb; do
 done
 # Refuse an occupied port before starting a server; never stop someone else's process.
 node -e 'const s=require("node:net").createServer();s.once("error",e=>{console.error("Port 33017 unavailable:",e.message);process.exitCode=1});s.listen(33017,"127.0.0.1",()=>s.close())'
-run_dir="$(mktemp -d "${TMPDIR:-/tmp}/sea-siege-standalone.XXXXXXXX")"
-run_dir="$(realpath "$run_dir")"
+# VM sandboxes can mount /tmp noexec. Probe before unpacking binaries.
+make_exec_dir() {
+  local dir probe
+  dir="$(mktemp -d "$1/sea-siege-standalone.XXXXXXXX")" || return 1
+  probe="$dir/.exec-probe"
+  if ! printf '#!/bin/sh\nexit 0\n' > "$probe" || ! chmod 700 "$probe" || ! "$probe" 2>/dev/null; then
+    rm -f "$probe"; rmdir "$dir"
+    return 1
+  fi
+  rm -f "$probe"
+  realpath "$dir"
+}
+if ! run_dir="$(make_exec_dir "${TMPDIR:-/tmp}")"; then
+  echo "Temporary directory is not executable/writable; trying HOME." >&2
+  run_dir="$(make_exec_dir "$HOME")" || { echo 'Use TMPDIR pointing to a writable executable filesystem.' >&2; exit 2; }
+fi
 report="$run_dir/report"
 mkdir -p "$report" "$run_dir/bin" "$run_dir/home/keys" "$run_dir/home/config" "$run_dir/home/share"
 printf 'head=%s\nmode=%s\nversion=%s\n' "$sha" "$mode" "$version" > "$report/checkpoint.txt"
