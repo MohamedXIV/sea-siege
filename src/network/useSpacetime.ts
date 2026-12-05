@@ -1,3 +1,4 @@
+import type {BotDifficulty} from "./skirmish-options";
 import { useEffect, useSyncExternalStore } from "react";
 import {
   spacetimeClient,
@@ -6,7 +7,7 @@ import {
 
 export function useSpacetime(): SpacetimeClientState & {
   createMatch: (maxSlots?: number) => Promise<void>;
-  quickPlay: () => Promise<bigint>;
+  quickPlay: (difficulty?:BotDifficulty) => Promise<bigint>;
   joinMatch: (matchId: bigint) => Promise<void>;
   startMatch: (matchId: bigint) => Promise<void>;
   issueShipOrder: (shipId: bigint, targetX: number, targetY: number) => Promise<void>;
@@ -32,7 +33,7 @@ export function useSpacetime(): SpacetimeClientState & {
   return {
     ...state,
     createMatch: (maxSlots = 2) => spacetimeClient.createMatch(maxSlots),
-    quickPlay: () => spacetimeClient.quickPlay(),
+    quickPlay: (difficulty?:BotDifficulty) => spacetimeClient.quickPlay(difficulty),
     joinMatch: (matchId: bigint) => spacetimeClient.joinMatch(matchId),
     startMatch: (matchId: bigint) => spacetimeClient.startMatch(matchId),
     issueShipOrder: (shipId: bigint, targetX: number, targetY: number) =>

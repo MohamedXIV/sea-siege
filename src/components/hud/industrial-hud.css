@@ -320,3 +320,8 @@
  * narrower than the catalog, scrolling within rather than obscuring play. */
 .sea-industrial .sea-selection-sheet{width:min(460px,100%);align-self:flex-start;max-height:min(34svh,300px)}
 @media(max-height:520px) and (max-width:1200px){.sea-industrial .sea-selection-sheet{max-height:min(40svh,200px)}}
+
+.sea-refit-summary{cursor:pointer;min-height:32px;align-content:center}
+.sea-refits[open] .sea-refit-summary{margin-bottom:5px}
+.sea-refit-summary:focus-visible{outline:2px solid #a1eaff;outline-offset:2px}
+@media(pointer:coarse){.sea-refit-summary{min-height:44px}}

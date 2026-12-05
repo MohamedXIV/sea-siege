@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { filterMatches,pageMatches,phaseLabel,resumeLabel,MATCH_PAGE_SIZE,browserMatches,LOBBY_CAPACITIES } from "../src/components/deployment/deployment-model";
+import { filterMatches,pageMatches,phaseLabel,resumeLabel,MATCH_PAGE_SIZE,browserMatches,LOBBY_CAPACITIES,matchCountLabel } from "../src/components/deployment/deployment-model";
 describe("deployment match browser",()=>{
   const matches=[{id:2n,phase:"finished"},{id:15n,phase:"lobby"},{id:9007199254740999n,phase:"lobby"},{id:3n,phase:"active"}];
   it("defaults to open lobby data without sorting bigint IDs through Number",()=>{
@@ -35,4 +35,11 @@ it("only combines public lobbies with authorized personal history; launch cap is
   expect(rows.find(x=>x.id===1n)).toMatchObject({mine:false,phase:"lobby"});
   expect(filterMatches(rows,"finished","").map(x=>x.id)).toEqual([4n,3n]);
   expect(resumeLabel("expired",false)).toBe("View closed lobby");
+});
+
+it("uses correct lobby and match count grammar",()=>{
+  expect(matchCountLabel(0,"lobby")).toBe("0 lobbies");
+  expect(matchCountLabel(1,"lobby")).toBe("1 lobby");
+  expect(matchCountLabel(1,"active")).toBe("1 match");
+  expect(matchCountLabel(2,"finished")).toBe("2 matches");
 });

@@ -700,7 +700,7 @@ export { myAttackOrders, myBattleProjectiles, myBattleImpacts } from "./combat-v
 
 export { finishMatchAtDeadline } from "./match-reducers.ts";
 export { myCompletedStandings } from "./match-result-views.ts";
-export { publicLobbies, myMatches } from "./match-discovery-views.ts";
+export { publicLobbies, myMatches, myLobbyRoster } from "./match-discovery-views.ts";
 export { cancelLobby, expireLobby } from "./lobby-lifecycle.ts";
 export { compactMatchRuntime } from "./retention-scheduler.ts";
 export { refitShip } from "./ship-refit-reducers.ts";

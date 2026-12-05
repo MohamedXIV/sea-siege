@@ -57,10 +57,10 @@ export function ShipRefitPanel({
   };
 
   return (
-    <div className="sea-inspector-well sea-refits mt-2">
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-sky-300">
+    <details className="sea-inspector-well sea-refits mt-1">
+      <summary className="sea-refit-summary text-[11px] font-semibold uppercase tracking-wide text-sky-300">
         Workshop Refits
-      </div>
+      </summary>
       <div className="sea-refit-grid">
         {kinds.map(kind => {
           const rule = SHIP_REFIT_RULES[kind];
@@ -94,6 +94,6 @@ export function ShipRefitPanel({
         </p>
       )}
       {message && <p role="status" className="mt-1 text-[10px] text-slate-200">{message}</p>}
-    </div>
+    </details>
   );
 }

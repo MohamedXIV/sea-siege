@@ -39,7 +39,7 @@ async function until(predicate:()=>boolean,label:string,ms=15000){
   }
 }
 const queries=[
-  "public_lobbies","my_matches","my_memberships","my_ships","my_structures","my_faction_states",
+  "public_lobbies","my_matches","my_lobby_roster","my_memberships","my_ships","my_structures","my_faction_states",
   "my_visible_enemies","my_gemini_world_chunks","my_gemini_salvage",
   "my_gemini_ships","my_gemini_structures","my_material_deposits",
   "my_material_balances","my_ship_refits","my_production_jobs",

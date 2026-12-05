@@ -3,17 +3,21 @@ import { Anchor, ArrowLeft, ChevronRight, Copy, Crosshair, Radio, Settings2, Use
 import { Button } from "@/components/ui/button";
 import type { useSpacetime } from "@/network/useSpacetime";
 import { MatchBrowser } from "./MatchBrowser";
+import {DifficultySelect} from "./DifficultySelect";
+import {DEFAULT_AI_DIFFICULTY,type BotDifficulty} from "@/network/skirmish-options";
 import { LOBBY_CAPACITIES, phaseLabel, resumeLabel, browserMatches, type DeploymentMode } from "./deployment-model";
 
 type Session = ReturnType<typeof useSpacetime>;
-type Action = "quick"|"host"|"join"|"start"|"cancel";
-const ACTION_LABELS:Record<Action,string>={quick:"Preparing skirmish",host:"Creating lobby",join:"Joining match",start:"Deploying fleet",cancel:"Cancelling lobby"};
+type Action = "quick"|"host"|"join"|"start"|"cancel"|"addBot"|"removeBot";
+const ACTION_LABELS:Record<Action,string>={quick:"Preparing skirmish",host:"Creating lobby",join:"Joining match",start:"Deploying fleet",cancel:"Cancelling lobby",addBot:"Adding AI faction",removeBot:"Removing AI faction"};
 
 export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResume:()=>void;onSettings:(element:HTMLElement)=>void}) {
   const {activeMatch,activeMatchId,myMembership,identity,status,subscriptionStatus}=state;
   const ready=status==="connected"&&subscriptionStatus==="applied";
   const [mode,setMode]=useState<DeploymentMode>(()=>activeMatch?.phase==="lobby"&&myMembership?"current":"home");
   const [slots,setSlots]=useState<number>(2);
+  const [difficulty,setDifficulty]=useState<BotDifficulty>(DEFAULT_AI_DIFFICULTY);
+  const [botDifficulty,setBotDifficulty]=useState<BotDifficulty>(DEFAULT_AI_DIFFICULTY);
   const [busy,setBusy]=useState<Action|null>(null);
   const busyRef=useRef(false);
   const [error,setError]=useState("");
@@ -27,6 +31,10 @@ export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResu
   const current=activeMatch&&myMembership?activeMatch:null;
   const currentId=current?.id??null;
   const currentPhase=current?.phase;
+  const roster=state.lobbyRoster.filter(row=>row.matchId===currentId).sort((a,b)=>a.slot-b.slot);
+  const canManageBots=isHost&&roster.some(row=>row.isYou&&row.canManageBots);
+  const occupied=roster.length;
+  const humans=roster.filter(row=>row.controller==="human").length;
   useEffect(()=>{
     if(previousMatch.current!==activeMatchId){
       previousMatch.current=activeMatchId;
@@ -94,7 +102,8 @@ export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResu
             <div className="sea-skirmish-mark" aria-hidden="true"><Crosshair/><Anchor/></div>
             <div><h3>Naval skirmish</h3><p>Face a server-controlled AI fleet in a real 1v1 battle.</p></div>
             <div className="sea-mission-facts"><span>02 <small>FACTIONS</small></span><span>1v1 <small>AI SKIRMISH</small></span><span>12m <small>TIME LIMIT</small></span></div>
-            <Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={()=>void run("quick",state.quickPlay)}><Zap size={19} aria-hidden="true"/> {busy==="quick"?"Preparing battle…":"Launch skirmish"}</Button>
+            <DifficultySelect value={difficulty} onChange={setDifficulty} disabled={!!busy} describe/>
+            <Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={()=>void run("quick",()=>state.quickPlay(difficulty))}><Zap size={19} aria-hidden="true"/> {busy==="quick"?"Preparing battle…":"Launch skirmish"}</Button>
             {current&&<p className="sea-note">A new battle is a separate match. Your existing match is not reset.</p>}
           </div>}
           {mode==="host"&&<div className="sea-host-form">
@@ -107,7 +116,19 @@ export function DeploymentMenu({state,onResume,onSettings}:{state:Session;onResu
           {mode==="current"&&(current?<div className="sea-current-match">
             <div className="sea-current-code"><span className="sea-eyebrow">MATCH CODE</span><strong>{current.id.toString()}</strong><div>{phaseLabel(current.phase)} · {current.maxSlots} slots · {isHost?"Host":"Member"}</div></div>
             {currentPhase==="lobby"?<><Button type="button" variant="outline" disabled={!!busy} onClick={()=>void copyId()}><Copy size={16}/> {copied===currentId?"Code copied":"Copy lobby code"}</Button>
-              {isHost?<><p>Invite at least one other player. Start when your opponents are ready.</p><Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={()=>void run("start",()=>state.startMatch(current.id))}>{busy==="start"?"Deploying…":"Start match"}</Button><Button type="button" variant="outline" disabled={!ready||!!busy} onClick={()=>void run("cancel",()=>state.client.cancelLobby(current.id))}>Cancel lobby</Button></>:<p role="status" className="sea-note">Waiting for the host to start.</p>}</>:currentPhase==="cancelled"||currentPhase==="expired"?<p role="status" className="sea-note">{currentPhase==="expired"?"This lobby expired due to inactivity.":"The host cancelled this lobby."} No match result was recorded.</p>:<Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={onResume}>{resumeLabel(current.phase,state.myFaction?.eliminated===true)}</Button>}
+              <section className="sea-lobby-roster" aria-label="Lobby seats">
+              <div role="status" className="sea-lobby-roster-summary">{occupied>0?`${occupied}/${current.maxSlots} occupied · ${humans} human ${humans===1?"player":"players"}`:"Waiting for roster…"}</div>
+              {Array.from({length:current.maxSlots},(_,slot)=>{
+                const seat=roster.find(row=>row.slot===slot);
+                return <div key={slot} className="sea-lobby-seat">
+                  <span>Faction {slot+1}</span>
+                  <span>{seat?seat.controller==="bot"?`AI · ${seat.difficulty}`:`Human${seat.isYou?" (You)":""}${seat.isHost?" · Host":""}`:"Open seat"}</span>
+                  {seat?.controller==="bot"&&canManageBots&&<Button type="button" variant="outline" size="sm" disabled={!ready||!!busy} aria-label={`Remove AI faction ${slot+1}`} onClick={()=>void run("removeBot",()=>state.client.removeLobbyBot(current.id,slot))}>Remove</Button>}
+                </div>;
+              })}
+              {canManageBots&&occupied<current.maxSlots&&<div className="sea-lobby-bot-controls"><DifficultySelect value={botDifficulty} onChange={setBotDifficulty} disabled={!!busy} label="New AI difficulty"/><Button type="button" variant="outline" disabled={!ready||!!busy} onClick={()=>void run("addBot",()=>state.client.addLobbyBot(current.id,botDifficulty))}>Add AI</Button></div>}
+            </section>
+            {isHost?<><p>{occupied<2?"Invite another player or add an AI faction before starting.":"Ready to start. Open seats may remain empty."}</p><Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy||occupied<2} onClick={()=>void run("start",()=>state.startMatch(current.id))}>{busy==="start"?"Deploying…":"Start match"}</Button><Button type="button" variant="outline" disabled={!ready||!!busy} onClick={()=>void run("cancel",()=>state.client.cancelLobby(current.id))}>Cancel lobby</Button></>:<p role="status" className="sea-note">Waiting for the host to start.</p>}</>:currentPhase==="cancelled"||currentPhase==="expired"?<p role="status" className="sea-note">{currentPhase==="expired"?"This lobby expired due to inactivity.":"The host cancelled this lobby."} No match result was recorded.</p>:<Button type="button" className="sea-launch" data-deploy-primary="true" disabled={!ready||!!busy} onClick={onResume}>{resumeLabel(current.phase,state.myFaction?.eliminated===true)}</Button>}
           </div>:<div className="sea-empty"><Radio size={22} aria-hidden="true"/><strong>Waiting for match data</strong><span>The server has not provided an authorized match yet.</span><Button type="button" variant="outline" disabled={!!busy} onClick={()=>changeMode("join")}>Browse matches</Button></div>)}
         </div>
         <div className="sea-mission-status" role="status">{busy?ACTION_LABELS[busy]+"…":ready?"Ready for orders":"Waiting for server connection"}</div>

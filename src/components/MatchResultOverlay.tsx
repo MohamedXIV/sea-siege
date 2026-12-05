@@ -1,3 +1,5 @@
+import {DifficultySelect} from "@/components/deployment/DifficultySelect";
+import {DEFAULT_AI_DIFFICULTY,type BotDifficulty} from "@/network/skirmish-options";
 import { MATCH_CAPACITY } from "../../spacetimedb/src/sim/capacity-policy";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Anchor, RotateCcw, Trophy, XCircle, Scale, Users } from "lucide-react";
@@ -23,6 +25,7 @@ export function MatchResultOverlay({
   onDeployment: () => void;
 }) {
   const match = state.activeMatch;
+  const [difficulty,setDifficulty]=useState<BotDifficulty>(DEFAULT_AI_DIFFICULTY);
   const [pending, setPending] = useState<"ai" | "lobby" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -90,7 +93,7 @@ export function MatchResultOverlay({
       if (mode === "ai") {
         // Reuses the existing server-owned Quick Play setup. Fresh match,
         // new map seed, fresh economy and a real bot; never reset old rows.
-        await spacetimeClient.quickPlay();
+        await spacetimeClient.quickPlay(difficulty);
       } else {
         // Human opponents must voluntarily join the NEW lobby using its ID.
         // Never automatically move somebody else's identity between matches.
@@ -189,6 +192,7 @@ export function MatchResultOverlay({
         {error && <p role="alert"
           className="rounded border border-rose-700/60 bg-rose-950/40 p-2 text-xs text-rose-200">{error}</p>}
 
+        {botDuel&&<DifficultySelect value={difficulty} onChange={setDifficulty} disabled={!connected||pending!==null} label="Rematch AI difficulty"/>}
         <div className="sea-result-actions">
           {botDuel && (
             <Button onClick={() => void act("ai")} disabled={!connected || pending !== null}

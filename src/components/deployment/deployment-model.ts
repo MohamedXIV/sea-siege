@@ -29,3 +29,7 @@ export function browserMatches(lobbies:readonly {id:bigint;maxSlots:number;occup
   for(const m of own)rows.set(m.id,{...rows.get(m.id),id:m.id,maxSlots:m.maxSlots,phase:m.phase,mine:true});
   return [...rows.values()];
 }
+
+export function matchCountLabel(count:number,filter:MatchFilter):string{
+  return count+" "+(filter==="lobby"?(count===1?"lobby":"lobbies"):(count===1?"match":"matches"));
+}
