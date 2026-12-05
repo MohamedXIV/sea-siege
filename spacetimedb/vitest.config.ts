@@ -38,5 +38,7 @@ export default defineConfig({
     {find:/^spacetimedb\/server$/,replacement:serverSource},
     {find:/^spacetimedb\/server\/test-utils$/,replacement:harnessSource},
   ]},
+  // Match upstream SDK tsconfig: declare fields before Object.seal(this).
+  esbuild:{target:"esnext",tsconfigRaw:{compilerOptions:{useDefineForClassFields:true}}},
   test: { environment: "node" },
 });
