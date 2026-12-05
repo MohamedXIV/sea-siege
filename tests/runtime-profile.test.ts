@@ -627,3 +627,104 @@ it.skipIf(!reportDir||profile!=="smoke")("real player identity/profile contract"
     closing=true;for(const c of conns)c.disconnect();
   }
 },90000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and match results",async()=>{
+  // Reuses isolated retention-canary DB (10s match duration, 8s grace) so real
+  // scheduled finish + compaction survival + reload are verified end-to-end.
+  const conns:DbConnection[]=[];
+  let closing=false;
+  const errors:string[]=[];
+  const statsQueries=[
+    ...queries,
+    "SELECT * FROM my_player_account",
+    "SELECT * FROM my_player_stats",
+    "SELECT * FROM my_recent_match_results",
+  ];
+  async function connect(token?:string){
+    let identity="",authToken="",applied=false;
+    const conn=DbConnection.builder().withUri(host).withDatabaseName(retentionCanaryDatabase).withToken(token)
+      .onConnect((_,id,t)=>{identity=id.toHexString();authToken=t;})
+      .onConnectError((_,err)=>errors.push(String(err)))
+      .onDisconnect((_,err)=>{if(!closing)errors.push(String(err));}).build();
+    conns.push(conn);
+    await until(()=>!!identity||errors.length>0,"stats connect");
+    expect(errors).toEqual([]);
+    conn.subscriptionBuilder().onApplied(()=>{applied=true;}).onError(()=>errors.push("stats subscription failed"))
+      .subscribe(statsQueries);
+    await until(()=>applied||errors.length>0,"stats subscriptions");
+    expect(errors).toEqual([]);
+    return {conn,identity,token:authToken};
+  }
+  const rows=(c:DbConnection,name:string):any[]=>Array.from((c.db as any)[name].iter());
+  const compactionState=(id:bigint)=>
+    canarySql("SELECT status, deleted_rows FROM retention_progress WHERE match_id = "+id)[0]![0] as [string,number|string]|undefined;
+  try{
+    const playerA=await connect(), playerB=await connect(), guest=await connect();
+    await playerA.conn.reducers.registerPlayerProfile({handle:"stats_alpha"});
+    await playerB.conn.reducers.registerPlayerProfile({handle:"stats_beta"});
+    await until(()=>rows(playerA.conn,"myPlayerAccount").length===1&&rows(playerB.conn,"myPlayerAccount").length===1,"stats profiles");
+    const accountA=rows(playerA.conn,"myPlayerAccount")[0].accountId as bigint;
+    const accountB=rows(playerB.conn,"myPlayerAccount")[0].accountId as bigint;
+
+    await playerA.conn.reducers.createMatch({maxSlots:2});
+    await until(()=>rows(playerA.conn,"myMatches").length===1,"stats match created");
+    const matchId=rows(playerA.conn,"myMatches")[0].id as bigint;
+    await playerB.conn.reducers.joinMatch({matchId});
+    await until(()=>rows(playerB.conn,"myMemberships").some(m=>m.matchId===matchId),"playerB joined");
+    await playerA.conn.reducers.startMatch({matchId});
+
+    await until(()=>rows(playerA.conn,"myMatches").some(r=>r.id===matchId&&r.phase==="finished"),"stats match deadline",20000);
+    await until(()=>rows(playerA.conn,"myPlayerStats").length===1&&rows(playerA.conn,"myRecentMatchResults").length===1&&
+      rows(playerB.conn,"myPlayerStats").length===1&&rows(playerB.conn,"myRecentMatchResults").length===1,"stats propagated");
+
+    const statsA=rows(playerA.conn,"myPlayerStats"), resultsA=rows(playerA.conn,"myRecentMatchResults");
+    const statsB=rows(playerB.conn,"myPlayerStats"), resultsB=rows(playerB.conn,"myRecentMatchResults");
+    expect(resultsA[0].matchId).toBe(matchId);
+    expect(resultsA[0].accountId).toBe(accountA);
+    expect(resultsA[0].matchKind).toBe("pvp");
+    expect(resultsA[0].competitiveEligible).toBe(true);
+    expect(resultsA[0].humanCount).toBe(2);
+    expect(resultsA[0].botCount).toBe(0);
+    expect(resultsB[0].matchId).toBe(matchId);
+    expect(resultsB[0].accountId).toBe(accountB);
+    expect(resultsB[0].matchKind).toBe("pvp");
+    expect(resultsB[0].competitiveEligible).toBe(true);
+    expect([resultsA[0].outcome,resultsB[0].outcome].sort()).toEqual(["loss","win"]);
+    expect(statsA[0].bucket).toBe("pvp");
+    expect(statsA[0].matchesPlayed).toBe(1);
+    expect(statsA[0].lastMatchId).toBe(matchId);
+    expect(statsB[0].bucket).toBe("pvp");
+    expect(statsB[0].matchesPlayed).toBe(1);
+    expect(statsB[0].lastMatchId).toBe(matchId);
+    expect(rows(guest.conn,"myPlayerStats")).toEqual([]);
+    expect(rows(guest.conn,"myRecentMatchResults")).toEqual([]);
+
+    // Stats and immutable match results must survive scheduled runtime compaction.
+    await until(()=>compactionState(matchId)?.[0]==="complete","stats match compaction",30000);
+    expect(canarySql("SELECT id FROM ship WHERE match_id = "+matchId)[0]).toEqual([]);
+    expect(rows(playerA.conn,"myPlayerStats")).toEqual(statsA);
+    expect(rows(playerA.conn,"myRecentMatchResults")).toEqual(resultsA);
+
+    // Same-token reload recovers identical stats and recent results after compaction.
+    const reloadA=await connect(playerA.token);
+    expect(reloadA.identity).toBe(playerA.identity);
+    expect(rows(reloadA.conn,"myPlayerStats")).toEqual(statsA);
+    expect(rows(reloadA.conn,"myRecentMatchResults")).toEqual(resultsA);
+
+    // Raw private stats/results tables must deny direct SQL reads for guests and registered players alike.
+    for(const token of [guest.token,playerA.token]){
+      for(const table of ["player_match_result","player_stats"]){
+        const forbidden=await fetch(host+"/v1/database/"+retentionCanaryDatabase+"/sql",{
+          method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
+          body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
+        });
+        expect(forbidden.ok,table).toBe(false);
+      }
+    }
+    expect(errors).toEqual([]);
+    console.log("REAL_PLAYER_STATS: authoritative finish, pvp bucket, compaction survival, reload persistence, guest isolation, private SQL denial passed");
+  }finally{
+    closing=true;for(const c of conns)c.disconnect();
+  }
+},120000);

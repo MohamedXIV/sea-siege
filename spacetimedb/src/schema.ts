@@ -494,6 +494,54 @@ export const playerProfile = table(
   },
 );
 
+/** Private immutable per-(match, account) finished match result ledger.
+ * Server-only writes on authoritative finish; never deleted by runtime compaction. */
+export const playerMatchResult = table(
+  { name: "player_match_result" },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    resultKey: t.string().unique(),
+    matchId: t.u64().index("btree"),
+    accountId: t.u64().index("btree"),
+    slot: t.u32(),
+    matchKind: t.string(),
+    competitiveEligible: t.bool(),
+    outcome: t.string(),
+    victoryReason: t.string(),
+    humanCount: t.u32(),
+    botCount: t.u32(),
+    coreHp: t.u32(),
+    structures: t.u32(),
+    ships: t.u32(),
+    ironGathered: t.u64(),
+    advancedGathered: t.u64(),
+    score5: t.u64(),
+    endedAtUs: t.i64(),
+  },
+);
+
+/** Private server-authoritative aggregated statistics per (accountId, bucket).
+ * Derived monotonically from deduplicated player_match_result rows. */
+export const playerStats = table(
+  { name: "player_stats" },
+  {
+    statsKey: t.string().primaryKey(),
+    accountId: t.u64().index("btree"),
+    bucket: t.string(),
+    matchesPlayed: t.u32(),
+    wins: t.u32(),
+    losses: t.u32(),
+    draws: t.u32(),
+    dominationWins: t.u32(),
+    timeLimitWins: t.u32(),
+    totalIronGathered: t.u64(),
+    totalAdvancedGathered: t.u64(),
+    bestScore5: t.u64(),
+    lastMatchId: t.u64(),
+    updatedAtUs: t.i64(),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -502,6 +550,6 @@ const spacetimedb = schema({
   harvestOrder, productionOrder, economySchedule, projectile, combatImpact, combatSchedule, turretAim,
   attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
   retentionProgress, retentionSchedule, admissionWindow, admissionControl,
-  playerAccount, playerProfile,
+  playerAccount, playerProfile, playerMatchResult, playerStats,
 });
 export default spacetimedb;

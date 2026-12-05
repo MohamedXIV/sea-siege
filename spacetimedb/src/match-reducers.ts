@@ -3,6 +3,7 @@ import { resolveMatchOutcome } from "./sim/match-outcome.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
 import { cancelMatchConstruction } from "./match-cleanup.ts";
 import { queueTerminalCompaction } from "./retention-scheduler.ts";
+import { recordAuthoritativeMatchResults } from "./player-stats.ts";
 
 /**
  * Deadline is a one-shot schedule row, created exactly once by startMatch.
@@ -55,6 +56,7 @@ export const finishMatchAtDeadline = spacetimedb.reducer(
         ctx.db.matchFinalStanding.insert({ id: 0n, matchId: match.id, ...row });
       }
     }
+    recordAuthoritativeMatchResults(ctx, match.id);
 
     // All gameplay schedules stop; no stale periodic transaction should modify
     // the finished match. A one-shot reducer schedule auto-removes on success.
