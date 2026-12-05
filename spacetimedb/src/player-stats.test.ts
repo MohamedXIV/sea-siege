@@ -3,6 +3,7 @@ import { ConnectionId, ScheduleAt, TimeDuration } from "spacetimedb";
 import { createModuleTestHarness, TestAuth } from "spacetimedb/server/test-utils";
 import spacetimedb, * as moduleExports from "./index";
 import { recordAuthoritativeMatchResults, rememberRecentMatchResult } from "./player-stats.ts";
+import { recordMatchPlacements, recordEliminationBatch } from "./match-placements.ts";
 import { compactTerminalMatchBatch } from "./retention-compaction.ts";
 import { COMBAT_RULES } from "./sim/combat.ts";
 import { LOBBY_RULES } from "./sim/lobby-policy.ts";
@@ -397,4 +398,85 @@ it("caps my_recent_match_results at 20 newest rows and enforces caller isolation
   expect("identity" in moduleExports.myPlayerStats(test.viewContext(alice))[0]!).toBe(false);
   expect(moduleExports.myPlayerStats(test.viewContext(guest))).toEqual([]);
   expect(moduleExports.myRecentMatchResults(test.viewContext(guest))).toEqual([]);
+});
+
+
+it("records authoritative placement batches in combat, ties and deadline snapshots with member-only lookup",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const internal=TestAuth.internal(), alice=auth("place-alice",5501n), bob=auth("place-bob",5502n), outsider=auth("place-out",5503n);
+  const lookup=(who:typeof alice,matchId:bigint)=>moduleExports.getMyMatchPlacements(test.procedureContext(who),{matchId});
+  const create=()=>{
+    test.withReducerTx(alice,ctx=>moduleExports.createMatch(ctx,{maxSlots:4}));
+    const id=[...test.db.match.iter()].at(-1)!.id;
+    test.withReducerTx(bob,ctx=>moduleExports.joinMatch(ctx,{matchId:id}));
+    for(let i=0;i<2;i++)test.withReducerTx(alice,ctx=>moduleExports.addBot(ctx,{matchId:id,difficulty:"easy"}));
+    test.withReducerTx(alice,ctx=>moduleExports.startMatch(ctx,{matchId:id}));
+    return id;
+  };
+  const id=create();
+  expect(lookup(alice,id)).toEqual([]);
+  expect(()=>test.withReducerTx(alice,ctx=>recordMatchPlacements(ctx,id))).toThrow("internal-only");
+  expect(()=>test.withReducerTx(alice,ctx=>recordEliminationBatch(ctx,id,[]))).toThrow("internal-only");
+  // Two cores fall together, leaving two survivors; a later combat batch
+  // eliminates Bob, preserving the original tied third-place batch.
+  finishByCoreDestruction(test,id,[2,3]);
+  expect(test.db.match.id.find(id)?.phase).toBe("active");
+  const early=[...test.db.factionElimination.matchId.filter(id)].sort((a,b)=>a.slot-b.slot);
+  expect(early.map(r=>[r.slot,r.batch])).toEqual([[2,1],[3,1]]);
+  expect(early[0]?.observedAtUs).toBe(early[1]?.observedAtUs);
+  finishByCoreDestruction(test,id,[1]);
+  expect(test.db.match.id.find(id)?.winnerSlot).toBe(0);
+  const result=lookup(alice,id);
+  expect(result[0]?.complete).toBe(true);
+  expect(result[0]?.entries).toEqual([{slot:0,rank:1},{slot:1,rank:2},{slot:2,rank:3},{slot:3,rank:3}]);
+  expect(lookup(bob,id)).toEqual(result);
+  expect(lookup(outsider,id)).toEqual([]);
+  expect(lookup(auth("place-alice",5599n),id)).toEqual(result);
+  expect([...test.db.factionElimination.matchId.filter(id)].filter(e=>e.slot===1)[0]?.batch).toBe(2);
+  test.withReducerTx(internal,ctx=>recordMatchPlacements(ctx,id));
+  expect(test.db.matchPlacement.count()).toBe(1n);
+  expect(lookup(alice,id)).toEqual(result);
+
+  // Compaction intentionally excludes durable placement evidence.
+  test.clock.advance(TimeDuration.fromMillis(RETENTION_RULES.diagnosticGraceMs));
+  for(let i=0;i<100;i++){
+    const batch=test.withReducerTx(internal,ctx=>compactTerminalMatchBatch(ctx,id));
+    if(batch.status==="complete")break;
+    expect(batch.status).toBe("more");
+  }
+  expect([...test.db.ship.matchId.filter(id)]).toHaveLength(0);
+  expect(lookup(alice,id)).toEqual(result);
+  expect([...test.db.factionElimination.matchId.filter(id)]).toHaveLength(3);
+
+  const deadlineId=create();
+  finishByCoreDestruction(test,deadlineId,[2,3]);
+  finishByDeadline(test,deadlineId);
+  const deadlineResult=lookup(alice,deadlineId)[0]!;
+  expect(deadlineResult.complete).toBe(true);
+  expect(deadlineResult.entries.filter(e=>e.slot>=2).map(e=>e.rank)).toEqual([3,3]);
+});
+
+it("legacy missing elimination evidence remains incomplete and does not prevent finalization",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const internal=TestAuth.internal(),alice=auth("legacy-place-a",5601n),bob=auth("legacy-place-b",5602n);
+  test.withReducerTx(alice,ctx=>moduleExports.createMatch(ctx,{maxSlots:3}));
+  const id=[...test.db.match.iter()].at(-1)!.id;
+  test.withReducerTx(bob,ctx=>moduleExports.joinMatch(ctx,{matchId:id}));
+  test.withReducerTx(alice,ctx=>moduleExports.addBot(ctx,{matchId:id,difficulty:"easy"}));
+  test.withReducerTx(alice,ctx=>moduleExports.startMatch(ctx,{matchId:id}));
+  test.withReducerTx(internal,ctx=>{
+    const f=[...ctx.db.factionState.matchId.filter(id)].find(row=>row.slot===2)!;
+    ctx.db.factionState.id.update({...f,eliminated:true});
+    const core=[...ctx.db.structure.matchId.filter(id)].find(row=>row.ownerSlot===2&&row.kind==="command_core")!;
+    ctx.db.structure.id.delete(core.id);
+  });
+  finishByDeadline(test,id);
+  expect(test.db.match.id.find(id)?.phase).toBe("finished");
+  const snapshot=moduleExports.getMyMatchPlacements(test.procedureContext(alice),{matchId:id})[0]!;
+  expect(snapshot.complete).toBe(false);
+  expect(snapshot.reason).toBe("missing-elimination-evidence");
+  expect(snapshot.entries).toEqual([]);
+  // Existing terminal snapshot cannot be upgraded by duplicate recording.
+  test.withReducerTx(internal,ctx=>recordMatchPlacements(ctx,id));
+  expect(test.db.matchPlacement.count()).toBe(1n);
 });
