@@ -1,0 +1,117 @@
+name: Gameplay validation
+on:
+  push:
+    branches: [feat/strategic-bot-endurance]
+  pull_request:
+    branches: [main]
+    paths: ['spacetimedb/**', 'tests/**', 'package*.json', '.github/workflows/gameplay.yml']
+permissions:
+  contents: read
+concurrency:
+  group: gameplay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            spacetimedb/package-lock.json
+      - run: git rev-parse HEAD
+      - run: npm ci
+      - run: npm ci --prefix spacetimedb
+      - run: npm run db:typecheck
+      - run: npm run test:unit
+      - run: npm run db:test
+      - name: Install locked SpacetimeDB CLI and generate local bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./spacetimedb/package-lock.json').packages['node_modules/spacetimedb'].version")
+          test "$VERSION" = "$(node -p "require('./package-lock.json').packages['node_modules/spacetimedb'].version")"
+          test "$VERSION" = "2.14.0"
+          mkdir -p "$RUNNER_TEMP/stdb-cli"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/spacetime.tar.gz" "https://github.com/clockworklabs/SpacetimeDB/releases/download/v$VERSION/spacetime-x86_64-unknown-linux-gnu.tar.gz"
+          echo "2d8950dc3c67910aa80aa7612efddb5ee6ed53c443573f617b3ad65fef2aa084  $RUNNER_TEMP/spacetime.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/spacetime.tar.gz" -C "$RUNNER_TEMP/stdb-cli"
+          CLI=$(find "$RUNNER_TEMP/stdb-cli" -type f -name spacetimedb-cli -print -quit)
+          if [ -z "$CLI" ]; then CLI=$(find "$RUNNER_TEMP/stdb-cli" -type f -name spacetime -print -quit); fi
+          test -n "$CLI"
+          chmod +x "$CLI"
+          "$CLI" --version
+          "$CLI" generate --lang typescript --module-path ./spacetimedb --out-dir ./src/module_bindings
+      - run: npm run build
+      - name: Fixed-seed full bot endurance (in-memory only)
+        env:
+          SEA_SIEGE_BOT_SOAK: '1'
+        run: npm --prefix spacetimedb test -- src/bot-endurance.test.ts --reporter=verbose
+
+  benchmark:
+    name: Bot benchmark (seed ${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The feature branch push is the canonical benchmark run; ordinary PRs
+    # still run the existing regression/soak gate without duplicate matrices.
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [99242350, 42, 222]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: spacetimedb/package-lock.json
+      - run: git rev-parse HEAD
+      - run: npm ci --prefix spacetimedb
+      - name: Checkout immutable pre-optimization baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 4192a9356d9b1fbc0706a6f16336f40a4fa61ad6
+          path: benchmark-baseline
+          persist-credentials: false
+      - run: npm ci --prefix benchmark-baseline/spacetimedb
+      - name: Same-runner baseline and candidate comparison
+        shell: bash
+        env:
+          SEA_SIEGE_BOT_BENCHMARK_SEED: ${{ matrix.seed }}
+        run: |
+          set -euo pipefail
+          test "$(git -C benchmark-baseline rev-parse HEAD)" = "4192a9356d9b1fbc0706a6f16336f40a4fa61ad6"
+          cmp spacetimedb/package-lock.json benchmark-baseline/spacetimedb/package-lock.json
+          mkdir -p "$RUNNER_TEMP/bot-ab"
+          run_suite() {
+            local label="$1" prefix="$2"
+            npm --prefix "$prefix" test -- src/bot-endurance.test.ts -t 'benchmark:' --reporter=verbose | tee "$RUNNER_TEMP/bot-ab/$label.log"
+            node scripts/summarize-bot-benchmark.mjs "$RUNNER_TEMP/bot-ab/$label.log" "$RUNNER_TEMP/bot-ab/$label.json" "$SEA_SIEGE_BOT_BENCHMARK_SEED" >> "$GITHUB_STEP_SUMMARY"
+          }
+          # Alternate order across seeds to reduce warm-up/order bias.
+          if [ "$SEA_SIEGE_BOT_BENCHMARK_SEED" = "42" ]; then
+            run_suite candidate spacetimedb
+            run_suite baseline benchmark-baseline/spacetimedb
+          else
+            run_suite baseline benchmark-baseline/spacetimedb
+            run_suite candidate spacetimedb
+          fi
+          node scripts/compare-bot-benchmarks.mjs "$RUNNER_TEMP/bot-ab/baseline.json" "$RUNNER_TEMP/bot-ab/candidate.json" "$RUNNER_TEMP/bot-ab/comparison.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bot-ab-${{ matrix.seed }}
+          path: ${{ runner.temp }}/bot-ab/
+          if-no-files-found: error
+          retention-days: 14

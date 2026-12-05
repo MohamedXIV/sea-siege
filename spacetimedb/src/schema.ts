@@ -1,12 +1,12 @@
 import { schema, table, t } from "spacetimedb/server";
 
-/** Private authoritative Sea Siege tables. Only non-sensitive match metadata is public. */
-const match = table(
-  { name: "match", public: true },
+/** Canonical match metadata is private; discovery and member history use separate views. */
+export const match = table(
+  { name: "match" },
   {
     id: t.u64().primaryKey().autoInc(),
     host: t.identity(),
-    phase: t.string(),
+    phase: t.string().index("btree"),
     maxSlots: t.u32(),
     winnerSlot: t.i32(), // -1 for draw/unresolved
     victoryReason: t.string(),
@@ -407,6 +407,17 @@ export const matchDeadline = table(
   },
 );
 
+/** One idle-expiry wake per lobby. Its unique match key bounds pending work. */
+export const lobbyExpiry = table(
+  { name: "lobby_expiry" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    matchId: t.u64().unique(),
+    scheduledAt: t.scheduleAt(),
+    deadlineUs: t.i64(),
+  },
+);
+
 /** Single bounded server-only strategy timer per match, never one per bot. */
 export const botSchedule = table(
   { name: "bot_schedule" },
@@ -417,12 +428,182 @@ export const botSchedule = table(
   },
 );
 
+/** Private durable maintenance progress; not a game result or player-facing view. */
+export const retentionProgress = table(
+  { name: "retention_progress" },
+  {
+    matchId: t.u64().primaryKey(),
+    endedAtUs: t.i64(),
+    phase: t.string(),
+    status: t.string(), // queued | running | blocked | complete
+    deletedRows: t.u64(),
+    reason: t.string(),
+    updatedAtUs: t.i64(),
+  },
+);
+
+/** One future wake per newly terminal match. No periodic/global sweep. */
+export const retentionSchedule = table(
+  { name: "retention_schedule" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    matchId: t.u64().unique(),
+    dueAtUs: t.i64(),
+    endedAtUs: t.i64(),
+    scheduledAt: t.scheduleAt(),
+  },
+);
+
+/** Private accepted-transition counters. Stable keys, one row per host plus
+ * global hourly/daily counters. Never a client-writeable budget meter. */
+export const admissionWindow = table(
+  { name: "admission_window" },
+  {
+    key: t.string().primaryKey(),
+    windowStartUs: t.i64(),
+    accepted: t.u32(),
+  },
+);
+
+/** Private operator switch. Only database-owner SQL may change it; no
+ * client reducer, public view, first-caller bootstrap or shared secret. */
+export const admissionControl = table(
+  { name: "admission_control" },
+  {
+    id: t.u32().primaryKey(),
+    paused: t.bool(),
+  },
+);
+
+/** Private identity-to-account mapping. No credentials or provider secrets. */
+export const playerAccount = table(
+  { name: "player_account" },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    identity: t.identity().unique(),
+    createdAt: t.timestamp(),
+  },
+);
+
+/** Private canonical profile. Only explicit narrow projections expose it. */
+export const playerProfile = table(
+  { name: "player_profile" },
+  {
+    accountId: t.u64().primaryKey(),
+    handle: t.string().unique(),
+  },
+);
+
+/** Private immutable per-(match, account) finished match result ledger.
+ * Server-only writes on authoritative finish; never deleted by runtime compaction. */
+export const playerMatchResult = table(
+  { name: "player_match_result" },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    resultKey: t.string().unique(),
+    matchId: t.u64().index("btree"),
+    accountId: t.u64().index("btree"),
+    slot: t.u32(),
+    matchKind: t.string(),
+    competitiveEligible: t.bool(),
+    outcome: t.string(),
+    victoryReason: t.string(),
+    humanCount: t.u32(),
+    botCount: t.u32(),
+    coreHp: t.u32(),
+    structures: t.u32(),
+    ships: t.u32(),
+    ironGathered: t.u64(),
+    advancedGathered: t.u64(),
+    score5: t.u64(),
+    endedAtUs: t.i64(),
+  },
+);
+
+/** Private server-authoritative aggregated statistics per (accountId, bucket).
+ * Derived monotonically from deduplicated player_match_result rows. */
+export const playerStats = table(
+  { name: "player_stats" },
+  {
+    statsKey: t.string().primaryKey(),
+    accountId: t.u64().index("btree"),
+    bucket: t.string(),
+    matchesPlayed: t.u32(),
+    wins: t.u32(),
+    losses: t.u32(),
+    draws: t.u32(),
+    dominationWins: t.u32(),
+    timeLimitWins: t.u32(),
+    totalIronGathered: t.u64(),
+    totalAdvancedGathered: t.u64(),
+    bestScore5: t.u64(),
+    lastMatchId: t.u64(),
+    updatedAtUs: t.i64(),
+  },
+);
+
+/** Private server-authoritative matchmaking tickets; never exposed globally. */
+export const matchmakingTicket = table(
+  { name: "matchmaking_ticket" },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    identity: t.identity().index("btree"),
+    mode: t.string(),
+    minSlots: t.u32(),
+    maxSlots: t.u32(),
+    status: t.string().index("btree"),
+    matchedMatchId: t.u64(),
+    createdAtUs: t.i64(),
+    expiresAtUs: t.i64(),
+  },
+);
+
+/** One-shot hard TTL expiry timer per queued ticket. Zero idle polling. */
+export const matchmakingTicketExpiry = table(
+  { name: "matchmaking_ticket_expiry" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    ticketId: t.u64().unique(),
+    deadlineUs: t.i64(),
+    scheduledAt: t.scheduleAt(),
+  },
+);
+
+/** Bounded recent ID projections, not replacements for canonical history. */
+export const recentPlayerResults = table(
+  { name: "recent_player_results" },
+  { accountId: t.u64().primaryKey(), resultIds: t.array(t.u64()) },
+);
+export const recentMatchmakingTickets = table(
+  { name: "recent_matchmaking_tickets" },
+  { identity: t.identity().primaryKey(), ticketIds: t.array(t.u64()) },
+);
+/** At most one retry wake globally, armed only for compatible blocked work. */
+export const matchmakingRetry = table(
+  { name: "matchmaking_retry" },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    singleton: t.u32().unique(),
+    deadlineUs: t.i64(),
+    scheduledAt: t.scheduleAt(),
+  },
+);
+/** Server-owned origin. Missing legacy origin never implies ranked. */
+export const matchOrigin = table(
+  { name: "match_origin" },
+  { matchId: t.u64().primaryKey(), source: t.string() },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
   materialNode, materialBalance, materialHarvestOrder,
   structure, constructionSchedule,
   harvestOrder, productionOrder, economySchedule, projectile, combatImpact, combatSchedule, turretAim,
-  attackOrder, matchFinalStanding, matchDeadline, botSchedule,
+  attackOrder, matchFinalStanding, matchDeadline, lobbyExpiry, botSchedule,
+  retentionProgress, retentionSchedule, admissionWindow, admissionControl,
+  playerAccount, playerProfile, playerMatchResult, playerStats,
+  matchmakingTicket, matchmakingTicketExpiry, matchmakingRetry,
+  recentPlayerResults, recentMatchmakingTickets, matchOrigin,
 });
 export default spacetimedb;
