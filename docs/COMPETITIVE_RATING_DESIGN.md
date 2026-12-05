@@ -33,3 +33,6 @@ See [MATCH_PLACEMENTS.md](MATCH_PLACEMENTS.md) for descriptive placement evidenc
 
 ## Competitive start evidence candidate
 See [COMPETITIVE_ELIGIBILITY.md](COMPETITIVE_ELIGIBILITY.md). Private immutable start roster and terminal denial evidence implemented with no enabled ranked policy. Empty season/algorithm intentionally unapproved; structural validation is not authorization. Rating writes remain a separate reviewed slice.
+
+## Isolated rating ledger candidate
+See [RATING_LEDGER_CANDIDATE.md](RATING_LEDGER_CANDIDATE.md) for private schema and unregistered, internal-only test transaction primitive. Global match ID uniqueness, versioned scope, immutable original-input replay, per-account predecessor links and all-or-nothing snapshot application. No live writer, rating API or approved policy. Outbox and production eligibility binding remain future work.

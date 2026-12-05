@@ -46,3 +46,6 @@ PR #84 branch feat/matchmaking-tickets only; parent #69/#82/#83 untouched. See m
 
 ## #74 competitive eligibility evidence (current)
 #85 placements 7d0b31d exact Gameplay 47503070278 completed green. New disabled competitive evidence snapshot/assessment on same branch; see COMPETITIVE_ELIGIBILITY.md. Start-time accounts frozen, all rating denied, no changes to existing descriptive stats or gameplay. New pure/harness/SDK tests; refresh exact CI. Next rating ledger candidate (not activated) and indexed leaderboard investigation; owner policy approval and standalone runtime gates still required before rated integration. No merge/cloud publish.
+
+## #74 isolated rating ledger candidate (current)
+#a4a27a8 exact Gameplay 47503777894 green (255 unit/110 DB/4 endurance). Same #85 branch now includes private rating_event/player_rating tables, pure planner and unregistered harness-only transaction primitive; see RATING_LEDGER_CANDIDATE.md. No production imports/writes or active season. Exact new CI pending. Next bounded indexed leaderboard read investigation (verify actual Standalone index range; no public page or fake entries until policy review), then reviewed eligibility/outbox integration. Real Standalone smoke from #84/#85 remains a gate. No merge/deploy.
