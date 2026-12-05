@@ -9,7 +9,7 @@ import { LOBBY_RULES } from "../spacetimedb/src/sim/lobby-policy.ts";
 import { ADMISSION_RULES } from "../spacetimedb/src/sim/admission-policy.ts";
 import { MATCH_CAPACITY } from "../spacetimedb/src/sim/capacity-policy.ts";
 import { PROFILE_ABUSE_LIMITS } from "../spacetimedb/src/sim/profile-policy.ts";
-import { eightSeatDatabase, retentionCanaryDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
+import { eightSeatDatabase, retentionCanaryDatabase, leaderboardProbeDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
 const host="http://127.0.0.1:33017";
@@ -701,6 +701,17 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     expect(rows(guest.conn,"myPlayerStats")).toEqual([]);
     expect(rows(guest.conn,"myRecentMatchResults")).toEqual([]);
 
+    const frozen=canarySql("SELECT origin, season_id, algorithm_version FROM competitive_start WHERE match_id = "+matchId)[0];
+    expect(frozen).toEqual([["manual","",""]]);
+    expect(canarySql("SELECT eligible FROM competitive_assessment WHERE match_id = "+matchId)[0]).toEqual([[false]]);
+    const placement=await playerA.conn.procedures.getMyMatchPlacements({matchId});
+    expect(placement).toHaveLength(1);
+    expect(placement[0]?.complete).toBe(true);
+    expect(placement[0]?.entries).toHaveLength(2);
+    expect(placement[0]?.entries[0]?.rank).toBe(1);
+    expect(await playerB.conn.procedures.getMyMatchPlacements({matchId})).toEqual(placement);
+    expect(await guest.conn.procedures.getMyMatchPlacements({matchId})).toEqual([]);
+
     // Stats and immutable match results must survive scheduled runtime compaction.
     await until(()=>compactionState(matchId)?.[0]==="complete","stats match compaction",30000);
     expect(canarySql("SELECT id FROM ship WHERE match_id = "+matchId)[0]).toEqual([]);
@@ -712,10 +723,18 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     expect(reloadA.identity).toBe(playerA.identity);
     expect(rows(reloadA.conn,"myPlayerStats")).toEqual(statsA);
     expect(rows(reloadA.conn,"myRecentMatchResults")).toEqual(resultsA);
+    expect(await reloadA.conn.procedures.getMyMatchPlacements({matchId})).toEqual(placement);
+    console.log("REAL_MATCH_PLACEMENTS: authoritative deadline placements, member isolation, compaction and reload passed");
+    expect(canarySql("SELECT origin, season_id, algorithm_version FROM competitive_start WHERE match_id = "+matchId)[0]).toEqual(frozen);
+    expect(canarySql("SELECT eligible FROM competitive_assessment WHERE match_id = "+matchId)[0]).toEqual([[false]]);
+    console.log("REAL_COMPETITIVE_EVIDENCE: start snapshot and disabled terminal assessment survived compaction");
+    expect(canarySql("SELECT match_id FROM rating_event")[0]).toEqual([]);
+    expect(canarySql("SELECT account_id FROM player_rating")[0]).toEqual([]);
+    console.log("REAL_RATING_DISABLED: casual finish and compaction did not write rating tables");
 
     // Raw private stats/results tables must deny direct SQL reads for guests and registered players alike.
     for(const token of [guest.token,playerA.token]){
-      for(const table of ["player_match_result","player_stats","recent_player_results"]){
+      for(const table of ["player_match_result","player_stats","recent_player_results","faction_elimination","match_placement","competitive_start","competitive_assessment","rating_event","player_rating"]){
         const forbidden=await fetch(host+"/v1/database/"+retentionCanaryDatabase+"/sql",{
           method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
           body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
@@ -840,4 +859,13 @@ it.skipIf(!reportDir||profile!=="smoke")("real matchmaking ticket lifecycle and 
     ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
     closing=true;for(const c of conns)c.disconnect();
   }
+},90000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real isolated leaderboard B-tree range probe",async()=>{
+  await publishIsolatedVariant("leaderboard-probe");
+  // Inspect seeded rows only on the dedicated fresh local database.
+  expect(canarySql("SELECT account_id FROM player_rating",leaderboardProbeDatabase)[0]).toHaveLength(205);
+  expect(canarySql("SELECT rating FROM player_rating WHERE snapshot_key = 'pilot:normalized-pairwise-elo-v0:0000000000000004'",leaderboardProbeDatabase)[0]).toEqual([[170000]]);
+  console.log("REAL_LEADERBOARD_PROBE: isolated init committed ordered cursor assertions and fixture update");
 },90000);
