@@ -4,6 +4,7 @@ import { calculateFinalStandings } from "./sim/final-standings.ts";
 import { cancelMatchConstruction } from "./match-cleanup.ts";
 import { queueTerminalCompaction } from "./retention-scheduler.ts";
 import { recordAuthoritativeMatchResults } from "./player-stats.ts";
+import { recordMatchPlacements } from "./match-placements.ts";
 
 /**
  * Deadline is a one-shot schedule row, created exactly once by startMatch.
@@ -56,6 +57,7 @@ export const finishMatchAtDeadline = spacetimedb.reducer(
         ctx.db.matchFinalStanding.insert({ id: 0n, matchId: match.id, ...row });
       }
     }
+    recordMatchPlacements(ctx, match.id);
     recordAuthoritativeMatchResults(ctx, match.id);
 
     // All gameplay schedules stop; no stale periodic transaction should modify

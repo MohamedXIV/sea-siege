@@ -1,5 +1,7 @@
 # Sea Siege — Implementation Status
 
+> **2026-12-05 #74 placements candidate:** #85 pure rating commit 37b165e Gameplay green. New authoritative elimination batches / immutable placement snapshot / member-only procedure on same branch; [contract](./MATCH_PLACEMENTS.md). Existing victory semantics unchanged, all Ranked disabled. New exact-head validation pending.
+
 > **2026-12-05 #74 design candidate:** PR #84 exact 7b49e4a passed 237 unit/105 DB, selected endurance/build/GitGuardian (real retry smoke pending). New dependent rating-design branch adds only pure candidate math/tests and [policy proposal](./COMPETITIVE_RATING_DESIGN.md); no enabled ranked or schema changes. Owner review and parent gates outstanding.
 
 > **Morning integration candidate (2026-12-05):** #84 only: one-shot matchmaking retry, live assignment idempotency, bounded recent ID projections, private origin, all ranked eligibility false. Tests and real retry smoke candidate, exact-head CI pending. Existing #69/#82/#83 preserved; no merge or cloud publish. Migration and storage lifecycle gates documented.

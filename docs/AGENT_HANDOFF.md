@@ -40,3 +40,6 @@ PR #84 branch feat/matchmaking-tickets only; parent #69/#82/#83 untouched. See m
 
 ## #74 rating design candidate (next phase)
 #84 exact head 7b49e4a validated Gameplay 47498934787: 237 unit, 105 DB (8 skipped), 4 endurance, bindings/build, GitGuardian. Real retry smoke still unrun independently; projection migration/ticket retention gates still open. New separate feat/competitive-rating-design from this head: see COMPETITIVE_RATING_DESIGN.md; pure candidate math and sort-key tests only, no rated writes/queue or schema. Owner approval of placement/eligibility/rating/season policy needed before server integration. Preserve previous stack. Review current candidate CI and real runtime tests separately; no merges/deployments.
+
+## #74 authoritative placements candidate
+#85 pure candidate 37b165e Gameplay 47499833278 completed green. Continue on feat/competitive-rating-design; additive private elimination evidence + immutable placement snapshot + explicit member-only lookup, pure/harness/SDK tests. See MATCH_PLACEMENTS.md. No live MMR/Ranked, no historical backfill, no merge/cloud. Refresh exact-head CI; prior #84 retry smoke still outstanding. Next ranked eligibility/start roster and owner policy review; do not proceed to rated writes without approval.

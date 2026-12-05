@@ -701,6 +701,14 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     expect(rows(guest.conn,"myPlayerStats")).toEqual([]);
     expect(rows(guest.conn,"myRecentMatchResults")).toEqual([]);
 
+    const placement=await playerA.conn.procedures.getMyMatchPlacements({matchId});
+    expect(placement).toHaveLength(1);
+    expect(placement[0]?.complete).toBe(true);
+    expect(placement[0]?.entries).toHaveLength(2);
+    expect(placement[0]?.entries[0]?.rank).toBe(1);
+    expect(await playerB.conn.procedures.getMyMatchPlacements({matchId})).toEqual(placement);
+    expect(await guest.conn.procedures.getMyMatchPlacements({matchId})).toEqual([]);
+
     // Stats and immutable match results must survive scheduled runtime compaction.
     await until(()=>compactionState(matchId)?.[0]==="complete","stats match compaction",30000);
     expect(canarySql("SELECT id FROM ship WHERE match_id = "+matchId)[0]).toEqual([]);
@@ -712,10 +720,12 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     expect(reloadA.identity).toBe(playerA.identity);
     expect(rows(reloadA.conn,"myPlayerStats")).toEqual(statsA);
     expect(rows(reloadA.conn,"myRecentMatchResults")).toEqual(resultsA);
+    expect(await reloadA.conn.procedures.getMyMatchPlacements({matchId})).toEqual(placement);
+    console.log("REAL_MATCH_PLACEMENTS: authoritative deadline placements, member isolation, compaction and reload passed");
 
     // Raw private stats/results tables must deny direct SQL reads for guests and registered players alike.
     for(const token of [guest.token,playerA.token]){
-      for(const table of ["player_match_result","player_stats","recent_player_results"]){
+      for(const table of ["player_match_result","player_stats","recent_player_results","faction_elimination","match_placement"]){
         const forbidden=await fetch(host+"/v1/database/"+retentionCanaryDatabase+"/sql",{
           method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
           body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),

@@ -24,6 +24,7 @@ import { calculateFinalStandings } from "./sim/final-standings.ts";
 import { cancelMatchConstruction } from "./match-cleanup.ts";
 import { queueTerminalCompaction } from "./retention-scheduler.ts";
 import { recordAuthoritativeMatchResults } from "./player-stats.ts";
+import { recordEliminationBatch, recordMatchPlacements } from "./match-placements.ts";
 
 
 /**
@@ -355,8 +356,9 @@ export const advanceCombat = spacetimedb.reducer(
       const cores = Array.from(ctx.db.structure.matchId.filter(matchId))
         .filter((row) => row.kind === "command_core" && row.hp > 0);
       const living = new Set(cores.map((row) => row.ownerSlot));
-      for (const faction of factions) {
-        if (living.has(faction.slot) || faction.eliminated) continue;
+      const newlyEliminated = factions.filter(faction => !living.has(faction.slot) && !faction.eliminated);
+      if (newlyEliminated.length) recordEliminationBatch(ctx, matchId, newlyEliminated);
+      for (const faction of newlyEliminated) {
         ctx.db.factionState.id.update({ ...faction, eliminated: true });
         for (const ship of Array.from(ctx.db.ship.matchId.filter(matchId)))
           if (ship.ownerSlot === faction.slot) destroyShip(ship.id);
@@ -383,6 +385,7 @@ export const advanceCombat = spacetimedb.reducer(
           Array.from(ctx.db.materialBalance.matchId.filter(matchId)),
         )) ctx.db.matchFinalStanding.insert({ id: 0n, matchId, ...row });
       }
+      recordMatchPlacements(ctx, matchId);
       recordAuthoritativeMatchResults(ctx, matchId);
       // Cancel the one-shot deadline when combat has already decided the match.
       for (const pending of Array.from(ctx.db.matchDeadline.matchId.filter(matchId)))

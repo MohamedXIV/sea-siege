@@ -719,3 +719,5 @@ export {
   retryMatchmaking,
   myMatchmakingTickets,
 } from "./matchmaking.ts";
+
+export { getMyMatchPlacements } from "./match-placements.ts";

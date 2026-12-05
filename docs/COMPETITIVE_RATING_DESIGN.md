@@ -27,3 +27,6 @@ Season policy proposal: single long pilot season, no automatic resets during pil
 
 ## Verification
 Pure candidate tests in tests/rating-candidate.test.mjs include equal-rating fixtures, upset, winner-only, ties, invalid inputs, 450 seeded cases and indexed ordering key. Exact-head Gameplay CI pending; no new real runtime proof (no runtime integration).
+
+## Authoritative placement implementation candidate
+See [MATCH_PLACEMENTS.md](MATCH_PLACEMENTS.md) for descriptive placement evidence added after pure rating candidate. No change to casual winner or competitive eligibility; no approved rating policy. Existing historical missing elimination evidence yields incomplete/absent, never inferred. Exact-head CI and new SDK smoke pending.

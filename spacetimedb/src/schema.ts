@@ -594,6 +594,37 @@ export const matchOrigin = table(
   { matchId: t.u64().primaryKey(), source: t.string() },
 );
 
+/** First observed elimination per faction, retained as result evidence.
+ * Batch ordinal groups eliminations reconciled in the same combat invocation. */
+export const factionElimination = table(
+  { name: "faction_elimination" },
+  {
+    factionId: t.u64().primaryKey(),
+    matchId: t.u64().index("btree"),
+    slot: t.u32(),
+    batch: t.u32(),
+    observedAtUs: t.i64(),
+  },
+);
+
+export const placementEntry = t.object("FactionPlacementEntry", {
+  slot: t.u32(),
+  rank: t.u32(),
+});
+
+/** Exactly one durable placement outcome per newly finished match.
+ * Incomplete evidence is explicit; never invent legacy elimination order. */
+export const matchPlacement = table(
+  { name: "match_placement" },
+  {
+    matchId: t.u64().primaryKey(),
+    version: t.string(),
+    complete: t.bool(),
+    reason: t.string(),
+    entries: t.array(placementEntry),
+  },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -605,5 +636,6 @@ const spacetimedb = schema({
   playerAccount, playerProfile, playerMatchResult, playerStats,
   matchmakingTicket, matchmakingTicketExpiry, matchmakingRetry,
   recentPlayerResults, recentMatchmakingTickets, matchOrigin,
+  factionElimination, matchPlacement,
 });
 export default spacetimedb;
