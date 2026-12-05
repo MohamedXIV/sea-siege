@@ -24,6 +24,7 @@ import { calculateFinalStandings } from "./sim/final-standings.ts";
 import { cancelMatchConstruction } from "./match-cleanup.ts";
 import { queueTerminalCompaction } from "./retention-scheduler.ts";
 import { recordAuthoritativeMatchResults } from "./player-stats.ts";
+import { recordCompetitiveAssessment } from "./competitive-eligibility.ts";
 import { recordEliminationBatch, recordMatchPlacements } from "./match-placements.ts";
 
 
@@ -386,6 +387,7 @@ export const advanceCombat = spacetimedb.reducer(
         )) ctx.db.matchFinalStanding.insert({ id: 0n, matchId, ...row });
       }
       recordMatchPlacements(ctx, matchId);
+      recordCompetitiveAssessment(ctx, matchId);
       recordAuthoritativeMatchResults(ctx, matchId);
       // Cancel the one-shot deadline when combat has already decided the match.
       for (const pending of Array.from(ctx.db.matchDeadline.matchId.filter(matchId)))

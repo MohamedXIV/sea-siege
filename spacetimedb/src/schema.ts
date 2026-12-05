@@ -625,6 +625,26 @@ export const matchPlacement = table(
   },
 );
 
+/** Immutable start roster; zero IDs represent absent member/account. */
+const competitiveRosterEntry = t.object("CompetitiveRosterEntry", {
+  factionId: t.u64(), slot: t.u32(), controller: t.string(),
+  memberId: t.u64(), accountId: t.u64(),
+});
+export const competitiveStart = table(
+  { name: "competitive_start" },
+  {
+    matchId: t.u64().primaryKey(), startedAtUs: t.i64(),
+    origin: t.string(), policyVersion: t.string(), placementVersion: t.string(),
+    seasonId: t.string(), algorithmVersion: t.string(),
+    rosterValid: t.bool(), entries: t.array(competitiveRosterEntry),
+  },
+);
+/** Terminal denial evidence, not permission to rate. */
+export const competitiveAssessment = table(
+  { name: "competitive_assessment" },
+  { matchId: t.u64().primaryKey(), policyVersion: t.string(), eligible: t.bool(), reasons: t.array(t.string()) },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -636,6 +656,6 @@ const spacetimedb = schema({
   playerAccount, playerProfile, playerMatchResult, playerStats,
   matchmakingTicket, matchmakingTicketExpiry, matchmakingRetry,
   recentPlayerResults, recentMatchmakingTickets, matchOrigin,
-  factionElimination, matchPlacement,
+  factionElimination, matchPlacement, competitiveStart, competitiveAssessment,
 });
 export default spacetimedb;

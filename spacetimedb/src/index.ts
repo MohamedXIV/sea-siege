@@ -5,6 +5,7 @@ import spacetimedb, {
   ship, matchMember, factionState,
 } from "./schema.ts";
 import { deadlineMicroseconds } from "./sim/match-outcome.ts";
+import { captureCompetitiveStart } from "./competitive-eligibility.ts";
 import { MATCH_CAPACITY, validMatchCapacity } from "./sim/capacity-policy.ts";
 import { createEngineMatch, seatHumanPlayer } from "./match-creation.ts";
 import { admitLobbyCreation, admitMatchStart, requireAdmissionOpen } from "./match-admission.ts";
@@ -84,6 +85,7 @@ export const startMatch = spacetimedb.reducer(
     admitMatchStart(ctx);
     disarmLobbyExpiry(ctx, matchId);
     const startUs = ctx.timestamp.microsSinceUnixEpoch;
+    captureCompetitiveStart(ctx, matchId, startUs);
     ctx.db.match.id.update({ ...lobby, phase: "active", startedAtUs: startUs });
     const deadlineUs = deadlineMicroseconds(startUs);
     ctx.db.matchDeadline.insert({
