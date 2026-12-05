@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   COMBAT_RULES, armorDamage, canFire, createProjectile,
-  firstProjectileHit, advanceProjectile, terrainLineOfSight, resolveImpact,
+  firstProjectileHit, advanceProjectile, prepareProjectileStep, terrainLineOfSight, resolveImpact,
 } from "../spacetimedb/src/sim/combat.ts";
 
 const ship = (id, faction, x, y, kind = "scout", hp = 210, radius = .42) =>
@@ -69,4 +69,23 @@ test("range expiry and invalid tick/shot fail safely", () => {
   const p = createProjectile(point(1.5, 1.5), point(2.5, 1.5), "scout", 0);
   assert.equal(advanceProjectile(p, .1, []).next, null);
   assert.throws(() => advanceProjectile(p, .5, []), RangeError);
+});
+
+test("prepared projectile snapshot preserves same-kind ID ordering and covered deck splash",()=>{
+  const bodies=[structure(1,1,4,1),structure(2,1,4,1,"workshop",680),
+    ship(2,1,5.4,1.5),ship(3,0,3,1.5)];
+  const p=createProjectile(point(1.5,1.5),point(6.5,1.5),"siege",0);
+  const step=prepareProjectileStep(bodies);
+  const result=step(p,.25);
+  assert.deepEqual(result,advanceProjectile(p,.25,bodies));
+  assert.deepEqual(result.impact?.hits.map(h=>[h.entityType,h.id]),[["ship",2n],["structure",2n]]);
+  // The next projectile sees the newly exposed deck once the mount is gone.
+  const after=prepareProjectileStep(bodies.filter(b=>b.entityType!=="structure"||b.id!==2n));
+  assert.ok(after(p,.25).impact?.hits.some(h=>h.entityType==="structure"&&h.id===1n));
+});
+test("prepared projectile snapshots must refresh HP after damage",()=>{
+  const p=createProjectile(point(1.5,1.5),point(4.5,1.5),"gunboat",0);
+  const target=ship(1,1,3,1.5,"scout",12);
+  assert.equal(prepareProjectileStep([target])(p,.25).impact.hits[0].damage,12);
+  assert.equal(prepareProjectileStep([{...target,hp:3}])(p,.25).impact.hits[0].damage,3);
 });
