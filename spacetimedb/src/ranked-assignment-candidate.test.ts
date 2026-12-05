@@ -1,3 +1,4 @@
+import {enqueueRankedScheduledCandidate,cancelRankedScheduledCandidate} from "./ranked-runtime.ts";
 import { expect, it } from "vitest";
 import { ConnectionId, TimeDuration } from "spacetimedb";
 import { createModuleTestHarness, TestAuth } from "spacetimedb/server/test-utils";
@@ -166,4 +167,56 @@ it("failure after allocation rolls back world, assignment, quota and queue consu
   expect(test.db.rankedQueueTicket.count()).toBe(2n);
   expect(test.db.admissionWindow.key.find("global:create")).toBeNull();
   expect(assign().kind).toBe("assigned");
+});
+
+it("one-shot ranked queue wakes are internal-only, owner cancellation drains, and expiry needs no arrival",()=>{
+  const {test,internal,players,enable}=setup(2);
+  enable();
+  const enqueue=(i:number)=>test.withReducerTx(players[i]!,ctx=>enqueueRankedScheduledCandidate(ctx,{minSlots:2,maxSlots:2}));
+  const a=enqueue(0);if(a.kind!=="queued")throw Error("Expected queue ticket");
+  const first=[...test.db.rankedQueueWake.iter()][0]!;
+  expect(test.db.rankedQueueWake.count()).toBe(1n);
+  expect(enqueue(0)).toEqual(a);
+  expect([...test.db.rankedQueueWake.iter()][0]!.scheduledId).toBe(first.scheduledId);
+  expect(()=>test.withReducerTx(players[1]!,ctx=>mod.runRankedQueueWake(ctx,{arg:first}))).toThrow("internal-only");
+  expect(()=>test.withReducerTx(internal,ctx=>mod.runRankedQueueWake(ctx,{arg:first}))).toThrow("not due");
+  test.clock.advance(TimeDuration.fromMillis(1));
+  test.withReducerTx(internal,ctx=>mod.runRankedQueueWake(ctx,{arg:first}));
+  const expiry=[...test.db.rankedQueueWake.iter()][0]!;
+  expect(expiry.scheduledId).not.toBe(first.scheduledId);
+  expect(expiry.dueAtUs).toBe(test.db.rankedQueueTicket.id.find(a.ticketId)!.expiresAtUs);
+  test.withReducerTx(internal,ctx=>mod.runRankedQueueWake(ctx,{arg:first}));
+  expect(test.db.rankedQueueWake.count()).toBe(1n);
+  expect(test.withReducerTx(players[1]!,ctx=>cancelRankedScheduledCandidate(ctx,a.ticketId))).toBe(false);
+  expect(test.withReducerTx(players[0]!,ctx=>cancelRankedScheduledCandidate(ctx,a.ticketId))).toBe(true);
+  expect(test.db.rankedQueueWake.count()).toBe(0n);
+  enqueue(0);
+  const wake=[...test.db.rankedQueueWake.iter()][0]!;
+  test.clock.advance(TimeDuration.fromMillis(MATCHMAKING_RULES.ticketTtlMs));
+  test.withReducerTx(internal,ctx=>mod.runRankedQueueWake(ctx,{arg:wake}));
+  expect(test.db.rankedQueueTicket.count()).toBe(0n);
+  expect(test.db.rankedQueueWake.count()).toBe(0n);
+});
+it("scheduled allocation drains singleton and creates account locks atomically",()=>{
+  const {test,internal,players,enable}=setup(2);
+  enable();
+  for(const p of players)test.withReducerTx(p,ctx=>enqueueRankedScheduledCandidate(ctx,{minSlots:2,maxSlots:2}));
+  expect(test.db.rankedQueueWake.count()).toBe(1n);
+  const wake=[...test.db.rankedQueueWake.iter()][0]!;
+  test.clock.advance(TimeDuration.fromMillis(1));
+  test.withReducerTx(internal,ctx=>mod.runRankedQueueWake(ctx,{arg:wake}));
+  expect(test.db.rankedQueueWake.count()).toBe(0n);
+  expect(test.db.rankedQueueTicket.count()).toBe(0n);
+  expect(test.db.rankedAccountLock.count()).toBe(2n);
+  expect(test.db.rankedAssignment.count()).toBe(1n);
+});
+it("unexpected extra lock prevents partial cancellation release",()=>{
+  const {test,internal,players,ids,enable,enqueue,assign}=setup(3);
+  enable();enqueue(0);enqueue(1);
+  const a=assign();if(a.kind!=="assigned")throw Error("Expected assignment");
+  test.withReducerTx(internal,ctx=>ctx.db.rankedAccountLock.insert({accountId:ids[2]!,matchId:a.matchId,ticketId:9999n}));
+  test.withReducerTx(players[0]!,ctx=>mod.cancelLobby(ctx,{matchId:a.matchId}));
+  expect(test.db.match.id.find(a.matchId)?.phase).toBe("cancelled");
+  expect(test.db.rankedAccountLock.count()).toBe(3n);
+  expect(test.db.rankedAssignment.matchId.find(a.matchId)?.disposition).toBe("outstanding");
 });

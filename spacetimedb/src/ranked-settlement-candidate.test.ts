@@ -1,3 +1,4 @@
+import {recoverRankedScheduledCandidate} from "./ranked-runtime.ts";
 import { expect,it } from "vitest";
 import { ConnectionId,TimeDuration } from "spacetimedb";
 import { createModuleTestHarness,TestAuth } from "spacetimedb/server/test-utils";
@@ -150,4 +151,73 @@ it("malformed new start evidence blocks settlement but does not block actual mat
   expect(recover(0)).toBe(false);
   expect(test.db.ratingEvent.count()).toBe(0n);
   expect(test.db.rankedAccountLock.count()).toBe(2n);
+});
+
+it("scheduled watchdog survives rolled-back apply and replaces stale generation",()=>{
+  const {test,internal,players,matchId,start,finish,outbox,advance}=setup();
+  start();finish();
+  const initial=test.db.rankedSettlementWake.matchId.find(matchId)!;
+  expect(test.db.rankedApplyWake.count()).toBe(0n);
+  expect(()=>test.withReducerTx(players[0]!,ctx=>mod.runRankedSettlementWake(ctx,{arg:initial}))).toThrow("internal-only");
+  advance(1000n);
+  test.withReducerTx(internal,ctx=>mod.runRankedSettlementWake(ctx,{arg:initial}));
+  const watchdog=test.db.rankedSettlementWake.matchId.find(matchId)!;
+  const first=test.db.rankedApplyWake.matchId.find(matchId)!;
+  expect(outbox().generation).toBe(1);
+  expect(watchdog.dueAtUs).toBe(outbox().dueAtUs);
+  advance(1000n);
+  expect(()=>test.withReducerTx(players[0]!,ctx=>mod.runRankedApplyWake(ctx,{arg:first}))).toThrow("internal-only");
+  expect(()=>test.withReducerTx(internal,ctx=>{
+    mod.runRankedApplyWake(ctx,{arg:first});
+    expect(ctx.db.ratingEvent.matchId.find(matchId)).not.toBeNull();
+    throw Error("force apply rollback");
+  })).toThrow("force apply rollback");
+  expect(test.db.ratingEvent.count()).toBe(0n);
+  expect(test.db.playerRating.count()).toBe(0n);
+  expect(test.db.rankedAccountLock.count()).toBe(2n);
+  expect(test.db.rankedSettlementWake.matchId.find(matchId)?.scheduledId).toBe(watchdog.scheduledId);
+  advance(delivery.leaseUs);
+  test.withReducerTx(internal,ctx=>mod.runRankedSettlementWake(ctx,{arg:watchdog}));
+  const second=test.db.rankedApplyWake.matchId.find(matchId)!;
+  expect(second.generation).toBe(2);
+  expect(second.scheduledId).not.toBe(first.scheduledId);
+  test.withReducerTx(internal,ctx=>mod.runRankedApplyWake(ctx,{arg:first}));
+  expect(test.db.rankedAccountLock.count()).toBe(2n);
+  advance(1000n);
+  test.withReducerTx(internal,ctx=>mod.runRankedApplyWake(ctx,{arg:second}));
+  expect(outbox().state).toBe("settled");
+  expect(test.db.rankedSettlementWake.count()).toBe(0n);
+  expect(test.db.rankedApplyWake.count()).toBe(0n);
+  expect(test.db.rankedAccountLock.count()).toBe(0n);
+  expect(test.db.ratingEvent.count()).toBe(1n);
+  test.withReducerTx(internal,ctx=>mod.runRankedApplyWake(ctx,{arg:second}));
+  expect(test.db.ratingEvent.count()).toBe(1n);
+});
+it("scheduled watchdog exhausts retries and explicit recovery alone re-arms",()=>{
+  const {test,internal,matchId,start,finish,outbox,advance}=setup();
+  start();finish();
+  advance(1000n);
+  for(let i=0;i<delivery.maxAttempts;i++){
+    const wake=test.db.rankedSettlementWake.matchId.find(matchId)!;
+    test.withReducerTx(internal,ctx=>mod.runRankedSettlementWake(ctx,{arg:wake}));
+    expect(outbox().attempts).toBe(i+1);
+    advance(delivery.leaseUs);
+  }
+  const last=test.db.rankedSettlementWake.matchId.find(matchId)!;
+  test.withReducerTx(internal,ctx=>mod.runRankedSettlementWake(ctx,{arg:last}));
+  expect(outbox().state).toBe("blocked");
+  expect(test.db.rankedSettlementWake.count()).toBe(0n);
+  expect(test.db.rankedApplyWake.count()).toBe(0n);
+  expect(test.db.rankedAccountLock.count()).toBe(2n);
+  expect(test.withReducerTx(internal,ctx=>recoverRankedScheduledCandidate(ctx,matchId,delivery.maxAttempts))).toBe(true);
+  expect(test.db.rankedSettlementWake.count()).toBe(1n);
+  advance(1000n);
+  const recovery=test.db.rankedSettlementWake.matchId.find(matchId)!;
+  test.withReducerTx(internal,ctx=>mod.runRankedSettlementWake(ctx,{arg:recovery}));
+  const apply=test.db.rankedApplyWake.matchId.find(matchId)!;
+  expect(apply.generation).toBe(delivery.maxAttempts+1);
+  advance(1000n);
+  test.withReducerTx(internal,ctx=>mod.runRankedApplyWake(ctx,{arg:apply}));
+  expect(outbox().state).toBe("settled");
+  expect(test.db.rankedAccountLock.count()).toBe(0n);
 });

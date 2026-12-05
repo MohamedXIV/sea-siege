@@ -31,7 +31,7 @@ it.skipIf(!process.env.SEA_SIEGE_RUNTIME_REPORT_DIR)("real ranked assignment, ro
     expect(errors).toEqual([]);
     return {conn,identity,token:authToken};
   }
-  const sql=(q:string)=>canarySql(q,rankedProbeDatabase)[0]!;
+  const sql=(q:string)=>canarySql(q,rankedProbeDatabase)[0]! as unknown[][];
   const rows=(c:DbConnection,name:string):any[]=>Array.from((c.db as any)[name].iter());
   const enqueue=(c:DbConnection)=>c.reducers.enqueueMatchmakingTicket({mode:"ranked",minSlots:2,maxSlots:2});
   try{
