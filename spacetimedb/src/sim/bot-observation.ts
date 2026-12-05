@@ -47,3 +47,18 @@ export function orderedBuildOrigins(
   if (!mounted) return all;
   return [...pads.values()].sort(order).concat(all.filter(c=>!pads.has(c.x+':'+c.y)));
 }
+
+/**
+ * Bounded cyclic page over stable ordered candidates. On an unchanged
+ * frontier every origin is eventually checked. Placement is still validated.
+ */
+export function boundedBuildOrigins(
+  origins: readonly Cell[], decisionEpoch: bigint, limit: number,
+): readonly Cell[] {
+  if (decisionEpoch < 0n || !Number.isSafeInteger(limit) || limit <= 0)
+    throw new RangeError('Invalid placement search budget');
+  if (origins.length <= limit) return origins;
+  const pages = Math.ceil(origins.length / limit);
+  const offset = Number(decisionEpoch % BigInt(pages)) * limit;
+  return origins.slice(offset, offset + limit);
+}

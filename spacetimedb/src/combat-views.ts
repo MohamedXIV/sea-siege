@@ -55,10 +55,11 @@ export const myAttackOrders = spacetimedb.view(
   { name: "my_attack_orders", public: true },
   t.array(ownedAttackOrder),
   (ctx) => Array.from(ctx.db.matchMember.identity.filter(ctx.sender)).flatMap(member => {
-    const ownShips = Array.from(ctx.db.ship.matchId.filter(member.matchId))
-      .filter(ship => ship.ownerSlot === member.slot);
+    if(ctx.db.match.id.find(member.matchId)?.phase!=="active")return [];
+    const ownShips = new Set(Array.from(ctx.db.ship.factionKey.filter(member.factionKey))
+      .filter(ship => ship.matchId===member.matchId&&ship.ownerSlot === member.slot).map(ship=>ship.id));
     return Array.from(ctx.db.attackOrder.matchId.filter(member.matchId))
-      .filter(order => ownShips.some(ship => ship.id === order.shipId))
+      .filter(order => ownShips.has(order.shipId))
       .map(order => ({
         shipId: order.shipId,
         matchId: order.matchId,

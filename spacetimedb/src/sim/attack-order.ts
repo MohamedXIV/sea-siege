@@ -14,6 +14,9 @@ import type { CommandResult, FactionCapability } from "./command-dispatch.ts";
 export const ATTACK_RULES = {
   /** One chase re-path per ship per 600ms keeps A* out of the 10Hz tick. */
   chaseRepathUs: 600_000n,
+  humanFailedRepathUs: 1_000_000n,
+  botFailedRepathUs: 3_000_000n,
+  botStallUs: 12_000_000n,
   /** Stop this fraction of weapon range away from the live target center. */
   approachFractions: [0.8, 0.65, 0.5, 0.35] as const,
   /** When in range but terrain blocks the shot, close further along the line. */
@@ -21,6 +24,19 @@ export const ATTACK_RULES = {
   /** Max distance considered by a player-facing order (sanity bound only). */
   maxTargetDistanceCells: 512,
 } as const;
+
+/** No extra persisted bot memory: use own order age, route and engagement
+ * geometry. An actively navigating or currently in-range visible ship
+ * must never be retargeted merely for having an old order. */
+export function isBotAttackStalled(input: Readonly<{
+  nowUs: bigint; issuedAtUs: bigint; lastFiredAtUs: bigint;
+  hasRoute: boolean; canEngage: boolean;
+}>): boolean {
+  const lastProgress = input.lastFiredAtUs > input.issuedAtUs
+    ? input.lastFiredAtUs : input.issuedAtUs;
+  return !input.hasRoute && !input.canEngage &&
+    input.nowUs - lastProgress >= ATTACK_RULES.botStallUs;
+}
 
 export type AttackPoint = Readonly<{ x: number; y: number }>;
 

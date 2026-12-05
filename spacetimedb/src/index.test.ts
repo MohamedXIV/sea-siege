@@ -3,6 +3,9 @@ import { ConnectionId, TimeDuration } from "spacetimedb";
 import { createModuleTestHarness, TestAuth } from "spacetimedb/server/test-utils";
 import spacetimedb, * as moduleExports from "./index";
 import { generateDeterministicWorld } from "./sim/worldgen.ts";
+import { LOBBY_RULES } from "./sim/lobby-policy.ts";
+import { createEngineMatch } from "./match-creation.ts";
+import { MATCH_CAPACITY } from "./sim/capacity-policy.ts";
 
 const auth = (subject: string, connectionId: bigint) =>
   TestAuth.fromJwtPayload(
@@ -10,11 +13,12 @@ const auth = (subject: string, connectionId: bigint) =>
     new ConnectionId(connectionId)
   );
 
-it("accepts only 2-8 slots and rolls back invalid creation", () => {
+it("enforces launch capacity at the public reducer and rolls back invalid creation", () => {
   const test = createModuleTestHarness(spacetimedb, moduleExports);
   const alice = auth("alice", 1n);
-  expect(() => test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 1 })))
-    .toThrow("2–8");
+  for (const maxSlots of [1, 5, 6, 8, 9])
+    expect(() => test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots })))
+      .toThrow("2–4");
   expect(test.db.match.count()).toBe(0n);
 
   test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 2 }));
@@ -63,8 +67,8 @@ it("identity-filtered views do not reveal another faction's ships or slots", () 
   const matchId = [...test.db.match.iter()][0]!.id;
   test.withReducerTx(bob, ctx => moduleExports.joinMatch(ctx, { matchId }));
 
-  const aliceShips = test.runQuery<any>(moduleExports.myShips(test.viewContext(alice)));
-  const bobShips = test.runQuery<any>(moduleExports.myShips(test.viewContext(bob)));
+  const aliceShips = moduleExports.myShips(test.viewContext(alice));
+  const bobShips = moduleExports.myShips(test.viewContext(bob));
   expect(aliceShips).toHaveLength(1);
   expect(bobShips).toHaveLength(1);
   expect(aliceShips[0]?.id).not.toBe(bobShips[0]?.id);
@@ -75,7 +79,7 @@ it("persists consistent seeded terrain and assigns guest to another valid spawn"
   const test = createModuleTestHarness(spacetimedb, moduleExports);
   const alice = auth("alice", 1n);
   const bob = auth("bob", 2n);
-  test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 6 }));
+  test.withReducerTx(alice, ctx => createEngineMatch(ctx, 6));
   const matchId = [...test.db.match.iter()][0]!.id;
   const config = test.db.worldConfig.matchId.find(matchId)!;
   expect(config.seed).toBeGreaterThanOrEqual(0);
@@ -819,6 +823,25 @@ it("destroying the last hostile Command Core eliminates its faction and ends the
   const own = [...test.db.ship.matchId.filter(matchId)][0]!;
   const enemyCore = [...test.db.structure.matchId.filter(matchId)]
     .find(row => row.ownerSlot === 1 && row.kind === "command_core")!;
+  const ownCore=[...test.db.structure.matchId.filter(matchId)]
+    .find(row=>row.ownerSlot===0&&row.kind==="command_core")!;
+  test.withReducerTx(alice,ctx=>moduleExports.placeStructure(ctx,{
+    matchId,kind:"platform",gridX:ownCore.gridX+3,gridY:ownCore.gridY+1,
+  }));
+  const pending=[...test.db.constructionSchedule.iter()][0]!;
+  expect(pending).toBeDefined();
+  const carol=auth("carol",3n),dave=auth("dave",4n);
+  test.withReducerTx(carol,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const other=[...test.db.match.iter()].find(row=>row.id!==matchId)!.id;
+  test.withReducerTx(dave,ctx=>moduleExports.joinMatch(ctx,{matchId:other}));
+  test.withReducerTx(carol,ctx=>moduleExports.startMatch(ctx,{matchId:other}));
+  const otherCore=[...test.db.structure.matchId.filter(other)]
+    .find(row=>row.ownerSlot===0&&row.kind==="command_core")!;
+  test.withReducerTx(carol,ctx=>moduleExports.placeStructure(ctx,{
+    matchId:other,kind:"platform",gridX:otherCore.gridX+3,gridY:otherCore.gridY+1,
+  }));
+  const otherPending=[...test.db.constructionSchedule.iter()].find(row=>row.scheduledId!==pending.scheduledId)!;
+  expect(otherPending).toBeDefined();
   test.withReducerTx(TestAuth.internal(), ctx => {
     ctx.db.structure.id.update({
       ...enemyCore, gridX: Math.floor(own.x + 2),
@@ -843,6 +866,10 @@ it("destroying the last hostile Command Core eliminates its faction and ends the
   expect(resultRows).toHaveLength(2);
   expect(resultRows.find(row => row.slot === 1)?.eliminated).toBe(true);
   expect(resultRows.find(row => row.slot === 0)?.coreHp).toBeGreaterThan(0);
+  expect(test.db.constructionSchedule.scheduledId.find(pending.scheduledId)).toBeFalsy();
+  expect(test.db.constructionSchedule.scheduledId.find(otherPending.scheduledId)).toEqual(otherPending);
+  expect(test.db.structure.id.find(pending.structureId)?.complete).toBe(false);
+  expect(test.db.match.id.find(other)?.phase).toBe("active");
   expect(moduleExports.myCompletedStandings(test.viewContext(alice))).toHaveLength(2);
   expect(moduleExports.myCompletedStandings(test.viewContext(bob))).toHaveLength(2);
 });
@@ -1043,9 +1070,9 @@ it("indexed faction ship views do not leak matching slots from other matches", (
   expect(bobSeat.slot).toBe(0);
   expect(aliceSeat.factionKey).not.toBe(bobSeat.factionKey);
 
-  const aliceVisible = test.runQuery<any>(moduleExports.myShips(test.viewContext(alice)));
-  const bobVisible = test.runQuery<any>(moduleExports.myShips(test.viewContext(bob)));
-  const eveVisible = test.runQuery<any>(moduleExports.myShips(test.viewContext(eve)));
+  const aliceVisible = moduleExports.myShips(test.viewContext(alice));
+  const bobVisible = moduleExports.myShips(test.viewContext(bob));
+  const eveVisible = moduleExports.myShips(test.viewContext(eve));
   expect(aliceVisible).toHaveLength(1);
   expect(bobVisible).toHaveLength(1);
   expect(eveVisible).toHaveLength(0);
@@ -1103,9 +1130,9 @@ it("server-owned bot seats have independent faction funds without human Identiti
   expect(factions.every(row => row.salvage === 420 && row.totalSalvageGathered === 0n)).toBe(true);
   expect([...test.db.botController.matchId.filter(matchId)].map(row => row.slot).sort((a, b) => a - b)).toEqual([1, 2]);
   expect([...test.db.ship.matchId.filter(matchId)]).toHaveLength(4);
-  expect(test.runQuery(moduleExports.myShips(test.viewContext(alice)))).toHaveLength(1);
-  expect(test.runQuery(moduleExports.myShips(test.viewContext(bob)))).toHaveLength(1);
-  expect(test.runQuery(moduleExports.myShips(test.viewContext(eve)))).toHaveLength(0);
+  expect(moduleExports.myShips(test.viewContext(alice))).toHaveLength(1);
+  expect(moduleExports.myShips(test.viewContext(bob))).toHaveLength(1);
+  expect(moduleExports.myShips(test.viewContext(eve))).toHaveLength(0);
   expect(test.runQuery(moduleExports.myFactionStates(test.viewContext(alice)))).toHaveLength(1);
   expect(test.runQuery(moduleExports.myFactionStates(test.viewContext(bob)))).toHaveLength(1);
   expect(test.runQuery(moduleExports.myFactionStates(test.viewContext(eve)))).toHaveLength(0);
@@ -1347,7 +1374,7 @@ it("finalizing the match cancels all strategic bots and preserves the outcome", 
 it("one human can own a real eight-faction lobby with seven identity-free strategic bots", () => {
   const test = createModuleTestHarness(spacetimedb, moduleExports);
   const host = auth("host", 1n);
-  test.withReducerTx(host, ctx => moduleExports.createMatch(ctx, { maxSlots: 8 }));
+  test.withReducerTx(host, ctx => createEngineMatch(ctx, MATCH_CAPACITY.engineMaxSlots));
   const matchId = [...test.db.match.iter()][0]!.id;
   for (let i = 0; i < 7; i++) {
     const difficulty = (["easy", "normal", "hard"] as const)[i % 3]!;
@@ -1483,7 +1510,7 @@ it("Quick Play backend contract: one human and one independent server bot can st
   expect([...test.db.economySchedule.matchId.filter(matchId)]).toHaveLength(1);
 
   // The bot is a server faction, not a second human Identity with private access.
-  const ownedShips = test.runQuery<any>(moduleExports.myShips(test.viewContext(host)));
+  const ownedShips = moduleExports.myShips(test.viewContext(host));
   expect(ownedShips.every((ship: { ownerSlot: number }) => ship.ownerSlot === 0)).toBe(true);
 });
 
@@ -2259,4 +2286,274 @@ it("finished bot match has a durable member-only scoreboard and cannot be finali
     moduleExports.finishMatchAtDeadline(ctx, { arg: deadline })
   );
   expect([...test.db.matchFinalStanding.matchId.filter(matchId)]).toHaveLength(2);
+});
+
+it("a damaged hard Bot repairs at its own Workshop using the shared paid repair contract",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth("bot-paid-repair",2212n);
+  test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const matchId=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId,difficulty:"hard"}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId}));
+  const faction=[...test.db.factionState.matchId.filter(matchId)].find(row=>row.controller==="bot")!;
+  const core=[...test.db.structure.matchId.filter(matchId)].find(row=>row.ownerSlot===faction.slot&&row.kind==="command_core")!;
+  const vessel=[...test.db.ship.matchId.filter(matchId)].find(row=>row.ownerSlot===faction.slot)!;
+  test.withReducerTx(TestAuth.internal(),ctx=>{
+    ctx.db.structure.insert({id:0n,matchId,ownerSlot:faction.slot,kind:"workshop",
+      channel:"superstructure",gridX:core.gridX,gridY:core.gridY+3,width:2,height:2,
+      hp:680,lastFiredAtUs:-1n,turretAngleDeg:0,level:1,upgradeRemainingUs:0n,
+      upgradeStartedAtUs:0n,complete:true,connected:true,completeAtUs:0n});
+    ctx.db.ship.id.update({...vessel,hp:40,x:core.gridX+2.5,y:core.gridY+5.5,
+      velocityX:0,velocityY:0});
+    // Isolate the repair charge from unrelated construction/production.
+    ctx.db.factionState.id.update({...faction,salvage:30});
+  });
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  const timer=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.advanceBots(ctx,{arg:timer}));
+  expect(test.db.ship.id.find(vessel.id)?.hp).toBe(100);
+  expect(test.db.factionState.id.find(faction.id)?.salvage).toBe(0);
+  expect([...test.db.matchMember.matchId.filter(matchId)]).toHaveLength(1);
+});
+
+it("a Hard Bot recalls its combat hull from a remote raid to protect a threatened core",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth("bot-base-defense",2292n);
+  test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const matchId=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId,difficulty:"hard"}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId}));
+  const factions=[...test.db.factionState.matchId.filter(matchId)];
+  const bot=factions.find(row=>row.controller==="bot")!;
+  const cores=[...test.db.structure.matchId.filter(matchId)].filter(row=>row.kind==="command_core");
+  const core=cores.find(row=>row.ownerSlot===bot.slot)!;
+  const enemyCore=cores.find(row=>row.ownerSlot!==bot.slot)!;
+  const vessels=[...test.db.ship.matchId.filter(matchId)];
+  const ship=vessels.find(v=>v.ownerSlot===bot.slot)!;
+  const intruder=vessels.find(v=>v.ownerSlot!==bot.slot)!;
+  test.withReducerTx(TestAuth.internal(),ctx=>{
+    // Isolated fixture: open water gives the known intruder a clear firing lane.
+    for(const chunk of ctx.db.worldChunk.matchId.filter(matchId))
+      ctx.db.worldChunk.id.update({...chunk,terrain:chunk.terrain.map(()=>0)});
+    ctx.db.structure.id.update({...core,hp:500});
+    ctx.db.ship.id.update({...ship,kind:"gunboat",hp:460,radiusCells:.56,
+      x:enemyCore.gridX+4.5,y:enemyCore.gridY+1.5,velocityX:0,velocityY:0});
+    ctx.db.ship.id.update({...intruder,kind:"siege",hp:780,radiusCells:.72,
+      x:core.gridX+5.5,y:core.gridY+1.5,velocityX:0,velocityY:0});
+    ctx.db.attackOrder.insert({shipId:ship.id,matchId,targetType:"structure",
+      targetId:enemyCore.id,issuedAtUs:ctx.timestamp.microsSinceUnixEpoch,nextChaseAtUs:0n});
+  });
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  const timer=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.advanceBots(ctx,{arg:timer}));
+  const order=test.db.attackOrder.shipId.find(ship.id);
+  expect(order?.targetType).toBe("ship");
+  expect(order?.targetId).toBe(intruder.id);
+  expect([...test.db.matchMember.matchId.filter(matchId)]).toHaveLength(1);
+});
+
+it("Normal bot one-shot wakes at 1s then 3s, rejecting early or consumed schedule",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth("adaptive-bot-wake",2320n);
+  test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const matchId=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId,difficulty:"normal"}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId}));
+  const start=test.db.match.id.find(matchId)!.startedAtUs;
+  const first=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  expect(first.scheduledAt.tag).toBe("Time");
+  if(first.scheduledAt.tag!=="Time")throw Error("Expected one-shot");
+  expect(first.scheduledAt.value.microsSinceUnixEpoch).toBe(start+1_000_000n);
+  const tick=(arg:typeof first)=>test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.advanceBots(ctx,{arg}));
+  tick(first); // early must not consume or mutate
+  expect(test.db.botSchedule.scheduledId.find(first.scheduledId)).toBeDefined();
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  tick(first);
+  const second=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  expect(second.scheduledId).not.toBe(first.scheduledId);
+  expect(second.scheduledAt.tag).toBe("Time");
+  if(second.scheduledAt.tag!=="Time")throw Error("Expected one-shot");
+  expect(second.scheduledAt.value.microsSinceUnixEpoch).toBe(start+3_000_000n);
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  tick(first);tick(second);
+  expect([...test.db.botSchedule.matchId.filter(matchId)]).toEqual([second]);
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  tick(second);
+  const third=[...test.db.botSchedule.matchId.filter(matchId)][0]!;
+  expect(third.scheduledAt.tag).toBe("Time");
+  if(third.scheduledAt.tag!=="Time")throw Error("Expected one-shot");
+  expect(third.scheduledAt.value.microsSinceUnixEpoch).toBe(start+5_000_000n);
+});
+
+it("finished own-world views close without deleting history and a fresh lobby remains usable",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const alice=auth("retention-host",991n),bob=auth("retention-guest",992n),eve=auth("retention-outsider",993n);
+  test.withReducerTx(alice,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const oldId=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(bob,ctx=>moduleExports.joinMatch(ctx,{matchId:oldId}));
+  const oldShip=[...test.db.ship.matchId.filter(oldId)].find(s=>s.ownerSlot===0)!;
+  const ownViews=(who:typeof alice)=>[
+    moduleExports.myShips(test.viewContext(who)),
+    moduleExports.myStructures(test.viewContext(who)),
+    moduleExports.myMaterialBalances(test.viewContext(who)),
+  ];
+  expect(ownViews(alice).map(rows=>rows.length)).toEqual([1,7,3]);
+  test.withReducerTx(alice,ctx=>moduleExports.startMatch(ctx,{matchId:oldId}));
+  expect(ownViews(alice).map(rows=>rows.length)).toEqual([1,7,3]);
+  test.clock.advance(TimeDuration.fromMillis(720_000));
+  const deadline=[...test.db.matchDeadline.matchId.filter(oldId)][0]!;
+  test.withReducerTx(TestAuth.internal(),ctx=>moduleExports.finishMatchAtDeadline(ctx,{arg:deadline}));
+  expect(ownViews(alice).map(rows=>rows.length)).toEqual([0,0,0]);
+  expect(ownViews(bob).map(rows=>rows.length)).toEqual([0,0,0]);
+  expect(test.db.ship.id.find(oldShip.id)).toBeDefined();
+  expect([...test.db.structure.matchId.filter(oldId)]).toHaveLength(14);
+  expect([...test.db.materialBalance.matchId.filter(oldId)]).toHaveLength(6);
+  const standings=moduleExports.myCompletedStandings(test.viewContext(alice));
+  expect(standings).toHaveLength(2);
+  expect(moduleExports.myCompletedStandings(test.viewContext(eve))).toHaveLength(0);
+  expect(test.runQuery(moduleExports.myMemberships(test.viewContext(alice)))).toHaveLength(1);
+  expect(test.runQuery(moduleExports.myFactionStates(test.viewContext(alice)))).toHaveLength(1);
+  test.withReducerTx(alice,ctx=>moduleExports.createMatch(ctx,{maxSlots:2}));
+  const nextId=[...test.db.match.iter()].find(row=>row.id!==oldId)!.id;
+  const next=ownViews(alice);
+  expect(next.map(rows=>rows.length)).toEqual([1,7,3]);
+  expect(next.every(rows=>rows.every(row=>row.matchId===nextId))).toBe(true);
+  expect(ownViews(eve).map(rows=>rows.length)).toEqual([0,0,0]);
+  expect(moduleExports.myCompletedStandings(test.viewContext(alice))).toEqual(standings);
+  expect(test.runQuery(moduleExports.myMemberships(test.viewContext(alice)))).toHaveLength(2);
+});
+
+
+it("separates open lobby discovery from member-only match metadata and durable history", () => {
+  const test = createModuleTestHarness(spacetimedb, moduleExports);
+  const alice = auth("discovery-host", 741n), bob = auth("discovery-guest", 742n), eve = auth("discovery-outsider", 743n);
+  const discovery = () => moduleExports.publicLobbies(test.viewContext(eve));
+  const mine = (who: typeof alice) => test.runQuery(moduleExports.myMatches(test.viewContext(who))) as Array<{ id: bigint; phase: string }>;
+  test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 2 }));
+  const id = [...test.db.match.iter()][0]!.id;
+  expect(discovery()).toEqual([{ id, maxSlots: 2, occupiedSlots: 1 }]);
+  expect(mine(eve)).toEqual([]);
+  expect(mine(alice).map(row => row.id)).toEqual([id]);
+  test.withReducerTx(bob, ctx => moduleExports.joinMatch(ctx, { matchId: id }));
+  expect(discovery()).toEqual([]);
+  expect(mine(bob).map(row => row.id)).toEqual([id]);
+  test.withReducerTx(alice, ctx => moduleExports.startMatch(ctx, { matchId: id }));
+  expect(mine(alice)[0]?.phase).toBe("active");
+  expect(mine(eve)).toEqual([]);
+  test.clock.advance(TimeDuration.fromMillis(720_000));
+  const deadline = [...test.db.matchDeadline.matchId.filter(id)][0]!;
+  test.withReducerTx(TestAuth.internal(), ctx => moduleExports.finishMatchAtDeadline(ctx, { arg: deadline }));
+  expect(mine(alice)[0]?.phase).toBe("finished");
+  expect(mine(bob)[0]?.phase).toBe("finished");
+  expect(mine(eve)).toEqual([]);
+  expect(discovery()).toEqual([]);
+  expect(moduleExports.myCompletedStandings(test.viewContext(alice))).toHaveLength(2);
+  test.withReducerTx(alice, ctx => moduleExports.createMatch(ctx, { maxSlots: 4 }));
+  const next = [...test.db.match.iter()].find(row => row.id !== id)!;
+  expect(discovery()).toEqual([{ id: next.id, maxSlots: 4, occupiedSlots: 1 }]);
+  expect(mine(alice).map(row => row.id).sort()).toEqual([id, next.id].sort());
+  expect(mine(bob).map(row => row.id)).toEqual([id]);
+  expect(mine(eve)).toEqual([]);
+});
+
+
+it("renews one lobby timer on meaningful mutations and rejects stale or early expiry", () => {
+  const test = createModuleTestHarness(spacetimedb, moduleExports);
+  const host = auth("expiry-host", 801n), guest = auth("expiry-guest", 802n), stranger = auth("expiry-stranger", 803n);
+  const internal = TestAuth.internal();
+  test.withReducerTx(host, ctx => moduleExports.createMatch(ctx, { maxSlots: 4 }));
+  const id = [...test.db.match.iter()][0]!.id;
+  const timer = () => test.db.lobbyExpiry.matchId.find(id)!;
+  const first = timer();
+  expect(first.deadlineUs - test.db.match.id.find(id)!.createdAt.microsSinceUnixEpoch)
+    .toBe(BigInt(LOBBY_RULES.idleTimeoutMs) * 1000n);
+  expect(() => test.withReducerTx(stranger, ctx => moduleExports.expireLobby(ctx, { arg: first }))).toThrow("internal-only");
+  expect(() => test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg: first }))).toThrow("not elapsed");
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  expect(() => test.withReducerTx(guest, ctx => moduleExports.addBot(ctx, { matchId: id, difficulty: "normal" }))).toThrow("Only the host");
+  expect(timer()).toEqual(first);
+  test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: id }));
+  const joined = timer();
+  expect(joined.scheduledId).not.toBe(first.scheduledId);
+  expect(joined.deadlineUs).toBe(first.deadlineUs + 1_000_000n);
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: id }));
+  expect(timer()).toEqual(joined);
+  test.withReducerTx(host, ctx => moduleExports.addBot(ctx, { matchId: id, difficulty: "normal" }));
+  const added = timer();
+  expect(added.scheduledId).not.toBe(joined.scheduledId);
+  test.withReducerTx(host, ctx => moduleExports.removeBot(ctx, { matchId: id, slot: 2 }));
+  const renewed = timer();
+  expect(renewed.scheduledId).not.toBe(added.scheduledId);
+  expect(test.db.lobbyExpiry.count()).toBe(1n);
+  test.clock.advance(TimeDuration.fromMillis(LOBBY_RULES.idleTimeoutMs - 2000));
+  test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg: first }));
+  expect(timer()).toEqual(renewed);
+  expect(test.db.match.id.find(id)?.phase).toBe("lobby");
+  test.clock.advance(TimeDuration.fromMillis(2000));
+  expect(() => test.withReducerTx(stranger, ctx => moduleExports.joinMatch(ctx, { matchId: id }))).toThrow("Lobby expired");
+  expect(() => test.withReducerTx(host, ctx => moduleExports.startMatch(ctx, { matchId: id }))).toThrow("Lobby expired");
+  test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg: renewed }));
+  test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg: renewed }));
+  expect(test.db.match.id.find(id)?.phase).toBe("expired");
+  expect(test.db.lobbyExpiry.count()).toBe(0n);
+  expect(moduleExports.publicLobbies(test.viewContext(stranger))).toEqual([]);
+  expect(moduleExports.myCompletedStandings(test.viewContext(host))).toEqual([]);
+  expect(moduleExports.myShips(test.viewContext(host))).toEqual([]);
+  expect(moduleExports.myStructures(test.viewContext(guest))).toEqual([]);
+  expect(moduleExports.myMaterialBalances(test.viewContext(host))).toEqual([]);
+  expect([...test.db.ship.matchId.filter(id)]).toHaveLength(2);
+  expect([...test.db.matchMember.matchId.filter(id)]).toHaveLength(2);
+});
+
+it("host cancellation and starting a lobby disarm only their own timers", () => {
+  const test = createModuleTestHarness(spacetimedb, moduleExports);
+  const host = auth("cancel-host", 811n), guest = auth("cancel-guest", 812n), internal = TestAuth.internal();
+  const create = () => {
+    test.withReducerTx(host, ctx => moduleExports.createMatch(ctx, { maxSlots: 4 }));
+    return [...test.db.match.iter()].at(-1)!.id;
+  };
+  const cancelled = create(), active = create(), idle = create();
+  test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: cancelled }));
+  const cancelTimer = test.db.lobbyExpiry.matchId.find(cancelled)!;
+  expect(() => test.withReducerTx(guest, ctx => moduleExports.cancelLobby(ctx, { matchId: cancelled }))).toThrow("Lobby unavailable");
+  test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: cancelled }));
+  test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: cancelled }));
+  expect(test.db.match.id.find(cancelled)?.phase).toBe("cancelled");
+  expect(test.db.lobbyExpiry.matchId.find(cancelled)).toBeNull();
+  test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: active }));
+  const startTimer = test.db.lobbyExpiry.matchId.find(active)!;
+  test.withReducerTx(host, ctx => moduleExports.startMatch(ctx, { matchId: active }));
+  expect(test.db.lobbyExpiry.matchId.find(active)).toBeNull();
+  expect(() => test.withReducerTx(host, ctx => moduleExports.cancelLobby(ctx, { matchId: active }))).toThrow("Lobby unavailable");
+  expect(test.db.lobbyExpiry.matchId.find(idle)).not.toBeNull();
+  test.clock.advance(TimeDuration.fromMillis(LOBBY_RULES.idleTimeoutMs));
+  for (const arg of [cancelTimer, startTimer]) test.withReducerTx(internal, ctx => moduleExports.expireLobby(ctx, { arg }));
+  expect(test.db.match.id.find(active)?.phase).toBe("active");
+  expect(test.db.match.id.find(cancelled)?.phase).toBe("cancelled");
+  expect(test.db.match.id.find(idle)?.phase).toBe("lobby");
+  expect(test.db.matchDeadline.count()).toBe(1n);
+  expect(test.db.lobbyExpiry.count()).toBe(1n);
+  expect(moduleExports.myCompletedStandings(test.viewContext(host))).toEqual([]);
+  expect(() => test.withReducerTx(guest, ctx => moduleExports.joinMatch(ctx, { matchId: cancelled }))).toThrow("Lobby unavailable");
+});
+
+
+it("supports four total human/bot factions and preserves existing engine-size lobbies",()=>{
+  const test=createModuleTestHarness(spacetimedb,moduleExports);
+  const host=auth("cap-host",1801n),guest=auth("cap-guest",1802n),outsider=auth("cap-outsider",1803n);
+  test.withReducerTx(host,ctx=>moduleExports.createMatch(ctx,{maxSlots:MATCH_CAPACITY.publicMaxSlots}));
+  const id=[...test.db.match.iter()][0]!.id;
+  test.withReducerTx(guest,ctx=>moduleExports.joinMatch(ctx,{matchId:id}));
+  for(let i=0;i<2;i++)test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId:id,difficulty:"normal"}));
+  expect([...test.db.factionState.matchId.filter(id)]).toHaveLength(4);
+  expect(()=>test.withReducerTx(outsider,ctx=>moduleExports.joinMatch(ctx,{matchId:id}))).toThrow();
+  expect(()=>test.withReducerTx(host,ctx=>moduleExports.addBot(ctx,{matchId:id,difficulty:"normal"}))).toThrow();
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId:id}));
+  expect(test.db.match.id.find(id)?.phase).toBe("active");
+  test.withReducerTx(host,ctx=>createEngineMatch(ctx,MATCH_CAPACITY.engineMaxSlots));
+  const legacy=[...test.db.match.iter()].find(row=>row.id!==id)!;
+  test.withReducerTx(guest,ctx=>moduleExports.joinMatch(ctx,{matchId:legacy.id}));
+  test.withReducerTx(host,ctx=>moduleExports.startMatch(ctx,{matchId:legacy.id}));
+  expect(test.db.match.id.find(legacy.id)?.maxSlots).toBe(8);
 });
