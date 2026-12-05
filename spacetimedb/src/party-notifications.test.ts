@@ -38,9 +38,10 @@ it("recipient-only inbox, idempotent friend notifications and stale action suppr
   expect(inbox(1)[0]!.read).toBe(true);
   test.withReducerTx(players[1]!,ctx=>mod.acceptFriend(ctx,{relationshipId:n.sourceId}));
   expect(inbox(1)).toEqual([]);expect(inbox(0)[0]!.kind).toBe("friend-accepted");
-  test.withReducerTx(players[2]!,ctx=>mod.dismissNotification(ctx,{notificationId:inbox(0)[0]!.notificationId}));
+  const acceptedNotificationId=inbox(0)[0]!.notificationId;
+  test.withReducerTx(players[2]!,ctx=>mod.dismissNotification(ctx,{notificationId:acceptedNotificationId}));
   expect(inbox(0)).toHaveLength(1);
-  test.withReducerTx(players[0]!,ctx=>mod.dismissNotification(ctx,{notificationId:inbox(0)[0]!.notificationId}));
+  test.withReducerTx(players[0]!,ctx=>mod.dismissNotification(ctx,{notificationId:acceptedNotificationId}));
   expect(inbox(0)).toEqual([]);expect(test.db.socialRelationship.count()).toBe(1n);
 });
 it("bounded inbox evicts read first, never removes source state",()=>{
@@ -158,4 +159,21 @@ it("completed allocation advances consent generation; stale rematch request is r
   ready(0,id,next);ready(1,id,next);
   expect(()=>launch(0,id,rev)).toThrow("Party unavailable");
   launch(0,id,next);expect(roster(0)[0]!.lastMatchId).not.toBe(first);
+});
+
+it("contact removal or block permanently revokes pending invitation; re-friend needs a fresh generation",()=>{
+  const {test,players,ids,enable,friend,create,invite,accept,roster}=setup();enable();friend(0,1);create(0);
+  const partyId=roster(0)[0]!.partyId;
+  const invites=()=>mod.myPartyInvites(test.viewContext(players[1]!));
+  invite(0,1,partyId);const first=invites()[0]!.inviteId;
+  const rel=mod.mySocialRelationships(test.viewContext(players[1]!))[0]!.relationshipId;
+  test.withReducerTx(players[1]!,ctx=>mod.removeFriend(ctx,{relationshipId:rel}));
+  expect(test.db.partyInvite.count()).toBe(0n);expect(test.db.partyInviteExpiry.count()).toBe(0n);
+  friend(0,1);expect(invites()).toEqual([]);expect(()=>accept(1,first)).toThrow("Party unavailable");
+  invite(0,1,partyId);const second=invites()[0]!.inviteId;expect(second).not.toBe(first);
+  test.withReducerTx(players[1]!,ctx=>mod.blockPlayer(ctx,{targetId:ids[0]!}));
+  expect(test.db.partyInvite.count()).toBe(0n);expect(test.db.partyInviteExpiry.count()).toBe(0n);
+  const block=mod.mySocialBlocks(test.viewContext(players[1]!))[0]!.blockId;
+  test.withReducerTx(players[1]!,ctx=>mod.unblockPlayer(ctx,{blockId:block}));
+  friend(0,1);expect(invites()).toEqual([]);expect(()=>accept(1,second)).toThrow("Party unavailable");
 });

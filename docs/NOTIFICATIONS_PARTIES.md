@@ -8,3 +8,5 @@ Parent #87 exact 2349538 Gameplay 47528029800 green (237 unit, 128 DB/8 skipped,
 
 ## Follow-up hardening
 Initial typecheck rejected mutable db type in read-only views; narrowed contact guard to exact read index contract. Independent recipient-only my_party_invites restores access after inbox eviction/dismissal; rechecks friendship, roster revision and blocks. Allocation advances party revision atomically, preventing stale launch/ready commands from creating a rematch. Expiry iteration collects IDs before mutation. Two added tests; latest CI pending.
+
+Contact removal/block now permanently revokes relevant pending invite rows and timers through bounded pair-key reads; re-friend/unblock cannot resurrect an old invitation. Initial follow-up CI typecheck passed but one test attempted a nested view read inside a write transaction, causing portable datastore WASM lock panic. Test captures notification ID before entering transaction; no product guard relaxed. Latest exact CI pending.

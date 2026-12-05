@@ -5,7 +5,7 @@ import { ADMISSION_WINDOWS } from "./sim/admission-policy.ts";
 import { SOCIAL_RULES as rules,socialPairKey,socialDirectionKey,validSocialPair,relationshipPerspective } from "./sim/social-policy.ts";
 import { socialContactAllowed } from "./social-access.ts";
 import { notifySocial } from "./social-notifications.ts";
-import { leaveSharedPartyOnBlock } from "./party-lifecycle.ts";
+import { leaveSharedPartyOnBlock,revokeContactPartyInvites } from "./party-lifecycle.ts";
 
 type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
 function ownAccount(ctx:Ctx):bigint{
@@ -79,6 +79,7 @@ export const removeFriend=spacetimedb.reducer({relationshipId:t.u64()},(ctx,{rel
   const row=ctx.db.socialRelationship.id.find(relationshipId);
   if(!row||(row.requesterId!==actor&&row.recipientId!==actor))return;
   ctx.db.socialRelationship.id.delete(row.id);
+  revokeContactPartyInvites(ctx,row.requesterId,row.recipientId);
 });
 /** Safety actions available during admission pause. A block removes any
  * relationship atomically; incoming blocks never consume owner's cap. */
@@ -93,6 +94,7 @@ export const blockPlayer=spacetimedb.reducer({targetId:t.u64()},(ctx,{targetId})
   const old=ctx.db.socialRelationship.pairKey.find(socialPairKey(actor,targetId));
   if(old)ctx.db.socialRelationship.id.delete(old.id);
   ctx.db.socialBlock.insert({id:0n,directionKey,ownerId:actor,targetId,createdAtUs:ctx.timestamp.microsSinceUnixEpoch});
+  revokeContactPartyInvites(ctx,actor,targetId);
   leaveSharedPartyOnBlock(ctx,actor,targetId);
 });
 export const unblockPlayer=spacetimedb.reducer({blockId:t.u64()},(ctx,{blockId})=>{

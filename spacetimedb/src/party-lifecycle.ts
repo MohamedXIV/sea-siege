@@ -53,3 +53,15 @@ export function leaveSharedPartyOnBlock(ctx:Ctx,actor:bigint,target:bigint){
   const a=ctx.db.partyMember.accountId.find(actor),b=ctx.db.partyMember.accountId.find(target);
   if(a&&b&&a.partyId===b.partyId)removePartyMember(ctx,a.partyId,actor);
 }
+
+/** Revoke pending invitations between either account and the other's
+ * current party. Direct pair-key lookups, independent of inbox retention.
+ * A later unblock/re-friend must require a fresh invite generation. */
+export function revokeContactPartyInvites(ctx:Ctx,a:bigint,b:bigint){
+  for(const [owner,recipient] of [[a,b],[b,a]] as const){
+    const member=ctx.db.partyMember.accountId.find(owner);
+    if(!member)continue;
+    const invite=ctx.db.partyInvite.pairKey.find(member.partyId+":"+recipient);
+    if(invite)deletePartyInvite(ctx,invite.id);
+  }
+}
