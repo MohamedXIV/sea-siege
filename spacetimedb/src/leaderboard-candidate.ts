@@ -12,11 +12,11 @@ type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
 export function readLeaderboardCandidate(ctx:Ctx,request:LeaderboardRequest){
   const q=normalizeLeaderboardRequest(request);
   const prefix=q.scopeKey+":1:";
-  // Fixed-width lowercase hex suffix; ":" bounds prevent crossing any scope
-  // or qualification class. Upper sentinel "g" is beyond every hex suffix.
+  // Bounds have the same fixed width as stored order keys, including the
+  // largest possible u64 account and inverted signed i32 rating.
   const range=new Range<string>(
-    q.cursor?{tag:"excluded",value:prefix+q.cursor.slice(q.scopeKey.length+1)}:{tag:"included",value:prefix},
-    {tag:"excluded",value:prefix+"g"},
+    q.cursor?{tag:"excluded",value:prefix+q.cursor.slice(q.scopeKey.length+1)}:{tag:"included",value:prefix+"00000000:0000000000000000"},
+    {tag:"included",value:prefix+"ffffffff:ffffffffffffffff"},
   );
   const rows=ctx.db.playerRating.leaderboardScanKey.filter(range);
   return readBoundedLeaderboardPage(q,rows);
