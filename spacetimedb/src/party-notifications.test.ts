@@ -1,0 +1,136 @@
+import {expect,it} from "vitest";
+import {ConnectionId,TimeDuration} from "spacetimedb";
+import {createModuleTestHarness,TestAuth} from "spacetimedb/server/test-utils";
+import spacetimedb,* as mod from "./index";
+import {PARTY_RULES as rules,NOTIFICATION_RULES} from "./sim/party-policy.ts";
+import {notifySocial} from "./social-notifications.ts";
+function setup(){
+  const test=createModuleTestHarness(spacetimedb,mod),internal=TestAuth.internal();
+  const players=Array.from({length:5},(_,i)=>TestAuth.fromJwtPayload(JSON.stringify({iss:"https://party-fixture.test.invalid",sub:"p"+i}),new ConnectionId(7000n+BigInt(i))));
+  for(let i=0;i<4;i++)test.withReducerTx(players[i]!,ctx=>mod.registerPlayerProfile(ctx,{handle:"party_p"+i}));
+  const ids=players.slice(0,4).map(p=>mod.myPlayerAccount(test.viewContext(p))[0]!.accountId);
+  test.clock.advance(TimeDuration.fromMillis(1000));
+  const inbox=(i:number)=>mod.mySocialNotifications(test.viewContext(players[i]!));
+  const roster=(i:number)=>mod.mySocialParty(test.viewContext(players[i]!));
+  const enable=()=>test.withReducerTx(internal,ctx=>ctx.db.partyControl.insert({id:0,enabled:true}));
+  const request=(i:number,j:number)=>test.withReducerTx(players[i]!,ctx=>mod.requestFriend(ctx,{targetId:ids[j]!}));
+  const friend=(i:number,j:number)=>{
+    request(i,j);
+    const id=mod.mySocialRelationships(test.viewContext(players[j]!)).find(r=>r.accountId===ids[i])!.relationshipId;
+    test.withReducerTx(players[j]!,ctx=>mod.acceptFriend(ctx,{relationshipId:id}));
+  };
+  const create=(i:number)=>test.withReducerTx(players[i]!,ctx=>mod.createSocialParty(ctx,{}));
+  const invite=(i:number,j:number,partyId:bigint)=>test.withReducerTx(players[i]!,ctx=>mod.invitePartyFriend(ctx,{partyId,targetId:ids[j]!}));
+  const accept=(i:number,inviteId:bigint)=>test.withReducerTx(players[i]!,ctx=>mod.acceptPartyInvite(ctx,{inviteId}));
+  const join=(i:number,j:number,partyId:bigint)=>{invite(i,j,partyId);accept(j,inbox(j).find(n=>n.kind==="party-invite")!.sourceId);};
+  const ready=(i:number,partyId:bigint,revision:number)=>test.withReducerTx(players[i]!,ctx=>mod.setPartyReady(ctx,{partyId,revision,ready:true}));
+  const launch=(i:number,partyId:bigint,revision:number)=>test.withReducerTx(players[i]!,ctx=>mod.launchReadyParty(ctx,{partyId,revision}));
+  return {test,internal,players,ids,inbox,roster,enable,request,friend,create,invite,accept,join,ready,launch};
+}
+it("recipient-only inbox, idempotent friend notifications and stale action suppression",()=>{
+  const {test,players,ids,inbox,request}=setup();
+  request(0,1);request(0,1);
+  expect(inbox(0)).toEqual([]);expect(inbox(2)).toEqual([]);expect(inbox(4)).toEqual([]);
+  const n=inbox(1)[0]!;expect(n).toMatchObject({actorId:ids[0],kind:"friend-request",read:false});
+  test.withReducerTx(players[0]!,ctx=>mod.markNotificationRead(ctx,{notificationId:n.notificationId}));
+  expect(inbox(1)[0]!.read).toBe(false);
+  test.withReducerTx(players[1]!,ctx=>mod.markNotificationRead(ctx,{notificationId:n.notificationId}));
+  expect(inbox(1)[0]!.read).toBe(true);
+  test.withReducerTx(players[1]!,ctx=>mod.acceptFriend(ctx,{relationshipId:n.sourceId}));
+  expect(inbox(1)).toEqual([]);expect(inbox(0)[0]!.kind).toBe("friend-accepted");
+  test.withReducerTx(players[2]!,ctx=>mod.dismissNotification(ctx,{notificationId:inbox(0)[0]!.notificationId}));
+  expect(inbox(0)).toHaveLength(1);
+  test.withReducerTx(players[0]!,ctx=>mod.dismissNotification(ctx,{notificationId:inbox(0)[0]!.notificationId}));
+  expect(inbox(0)).toEqual([]);expect(test.db.socialRelationship.count()).toBe(1n);
+});
+it("bounded inbox evicts read first, never removes source state",()=>{
+  const {test,internal,ids,friend}=setup();friend(0,1);
+  test.withReducerTx(internal,ctx=>{
+    for(let i=0;i<NOTIFICATION_RULES.maxInbox;i++)notifySocial(ctx,ids[0]!,ids[1]!,"friend-accepted",1000n+BigInt(i));
+    const rows=[...ctx.db.socialNotification.recipientId.filter(ids[0]!)];
+    expect(rows).toHaveLength(NOTIFICATION_RULES.maxInbox);
+    const last=rows.at(-1)!;ctx.db.socialNotification.id.update({...last,read:true});
+    notifySocial(ctx,ids[0]!,ids[1]!,"friend-accepted",9999n);
+    expect(ctx.db.socialNotification.id.find(last.id)).toBeNull();
+  });
+  expect(test.db.socialRelationship.count()).toBe(1n);
+});
+it("default off, invite-only friends, generation-bound consent, private roster",()=>{
+  const {test,ids,enable,friend,create,invite,accept,roster,inbox}=setup();
+  expect(()=>create(0)).toThrow("Party unavailable");enable();create(0);create(0);
+  const p=roster(0)[0]!;expect(roster(2)).toEqual([]);
+  expect(()=>invite(0,1,p.partyId)).toThrow("Party unavailable");
+  friend(0,1);friend(0,2);invite(0,1,p.partyId);invite(0,1,p.partyId);invite(0,2,p.partyId);
+  const first=inbox(1).find(n=>n.kind==="party-invite")!,second=inbox(2).find(n=>n.kind==="party-invite")!;
+  expect(test.db.partyInvite.count()).toBe(2n);
+  expect(()=>accept(2,first.sourceId)).toThrow("Party unavailable");
+  accept(1,first.sourceId);
+  expect(roster(1).map(r=>r.accountId)).toEqual(ids.slice(0,2));
+  expect(roster(0)[0]!.revision).toBe(p.revision+1);
+  expect(()=>accept(2,second.sourceId)).toThrow("Party unavailable");
+  expect(test.db.partyInvite.count()).toBe(0n);expect(test.db.partyInviteExpiry.count()).toBe(0n);
+  expect(roster(2)).toEqual([]);
+  expect(()=>invite(1,2,p.partyId)).toThrow("Party unavailable");
+});
+it("block in same party leaves blocker, deterministic leader transfer and stale readiness reset",()=>{
+  const {test,players,ids,enable,friend,create,join,roster,ready}=setup();enable();friend(0,1);create(0);
+  const id=roster(0)[0]!.partyId;join(0,1,id);
+  const revision=roster(0)[0]!.revision;ready(0,id,revision);ready(1,id,revision);
+  test.withReducerTx(players[0]!,ctx=>mod.blockPlayer(ctx,{targetId:ids[1]!}));
+  expect(roster(0)).toEqual([]);expect(roster(1)[0]).toMatchObject({leaderId:ids[1],ready:false,revision:revision+1});
+  expect(()=>ready(1,id,revision)).toThrow("Party unavailable");
+  expect(test.db.match.count()).toBe(0n);
+  test.withReducerTx(players[1]!,ctx=>mod.leaveSocialParty(ctx,{partyId:id}));
+  expect(test.db.socialParty.count()).toBe(0n);expect(test.db.partyExpiry.count()).toBe(0n);
+});
+it("invite and party one-shot expiry, stale and external callbacks cannot affect new rows",()=>{
+  const {test,internal,players,enable,friend,create,invite,accept,roster,inbox}=setup();enable();friend(0,1);create(0);
+  const id=roster(0)[0]!.partyId;invite(0,1,id);
+  const timer=[...test.db.partyInviteExpiry.iter()][0]!,pTimer=[...test.db.partyExpiry.iter()][0]!;
+  expect(()=>test.withReducerTx(players[1]!,ctx=>mod.expirePartyInvite(ctx,{arg:timer}))).toThrow("internal-only");
+  expect(()=>test.withReducerTx(internal,ctx=>mod.expirePartyInvite(ctx,{arg:timer}))).toThrow("not due");
+  test.clock.advance(TimeDuration.fromMillis(Number(rules.inviteTtlUs/1000n)));
+  expect(()=>accept(1,timer.inviteId)).toThrow("Party unavailable");
+  test.withReducerTx(internal,ctx=>mod.expirePartyInvite(ctx,{arg:timer}));
+  expect(inbox(1).some(n=>n.kind==="party-invite")).toBe(false);
+  invite(0,1,id);test.withReducerTx(internal,ctx=>mod.expirePartyInvite(ctx,{arg:timer}));
+  expect(test.db.partyInvite.count()).toBe(1n);
+  test.clock.advance(TimeDuration.fromMillis(Number(rules.partyTtlUs/1000n)));
+  test.withReducerTx(internal,ctx=>mod.expireSocialParty(ctx,{arg:pTimer}));
+  expect(roster(0)).toEqual([]);expect(test.db.partyInvite.count()).toBe(0n);expect(test.db.partyInviteExpiry.count()).toBe(0n);
+  create(0);expect(roster(0)[0]!.partyId).not.toBe(id);
+  test.withReducerTx(internal,ctx=>mod.expireSocialParty(ctx,{arg:pTimer}));
+  expect(roster(0)).toHaveLength(1);
+});
+it.each([2,3,4])("atomic ready party launch with %i humans and shared matchmaking assignment",size=>{
+  const {test,players,ids,enable,friend,create,join,roster,ready,launch}=setup();enable();create(0);
+  const id=roster(0)[0]!.partyId;
+  for(let i=1;i<size;i++){friend(0,i);join(0,i,id);}
+  const revision=roster(0)[0]!.revision;
+  expect(()=>launch(0,id,revision)).toThrow("not ready");
+  for(let i=0;i<size;i++)ready(i,id,revision);
+  expect(()=>launch(1,id,revision)).toThrow("Party unavailable");
+  launch(0,id,revision);launch(0,id,revision);
+  const matchId=roster(0)[0]!.lastMatchId;
+  expect(test.db.match.count()).toBe(1n);
+  expect([...test.db.matchMember.matchId.filter(matchId)]).toHaveLength(size);
+  expect([...test.db.ship.matchId.filter(matchId)]).toHaveLength(size);
+  expect(test.db.matchmakingTicket.count()).toBe(BigInt(size));
+  for(let i=0;i<size;i++){
+    expect(mod.myMatchmakingTickets(test.viewContext(players[i]!))[0]).toMatchObject({status:"matched",matchedMatchId:matchId});
+    expect(roster(i).every(r=>!r.ready)).toBe(true);
+  }
+  expect(test.db.matchmakingTicketExpiry.count()).toBe(0n);
+});
+it("solo queue conflict and allocation rollback preserve party consent and no partial assignment",()=>{
+  const {test,internal,players,enable,friend,create,join,roster,ready,launch}=setup();enable();friend(0,1);create(0);
+  const id=roster(0)[0]!.partyId;join(0,1,id);const rev=roster(0)[0]!.revision;ready(0,id,rev);ready(1,id,rev);
+  test.withReducerTx(players[1]!,ctx=>mod.enqueueMatchmakingTicket(ctx,{mode:"casual",minSlots:2,maxSlots:2}));
+  expect(()=>launch(0,id,rev)).toThrow("already matchmaking");
+  const ticket=mod.myMatchmakingTickets(test.viewContext(players[1]!))[0]!;
+  test.withReducerTx(players[1]!,ctx=>mod.cancelMatchmakingTicket(ctx,{ticketId:ticket.id}));
+  expect(()=>test.withReducerTx(players[0]!,ctx=>{mod.launchReadyParty(ctx,{partyId:id,revision:rev});throw Error("forced rollback");})).toThrow("forced rollback");
+  expect(test.db.match.count()).toBe(0n);expect(test.db.matchmakingTicket.count()).toBe(1n);
+  expect(roster(0).every(r=>r.ready)).toBe(true);
+  launch(0,id,rev);expect(test.db.match.count()).toBe(1n);
+});

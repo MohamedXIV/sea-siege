@@ -728,3 +728,8 @@ export { myFriendPresence } from "./social-views.ts";
 
 export { sendMatchChat,readMatchChat,expireMatchChat } from "./match-chat.ts";
 export { muteChatPlayer,unmuteChatPlayer,myChatMutes,reportChatMessage,listPendingChatReports,resolveChatReport,revokeChatSanction } from "./chat-moderation.ts";
+
+export { mySocialNotifications, markNotificationRead, dismissNotification } from "./social-notifications.ts";
+export { createSocialParty, invitePartyFriend, acceptPartyInvite, declinePartyInvite, leaveSocialParty, kickPartyMember, disbandSocialParty, setPartyReady, expireSocialParty, expirePartyInvite } from "./social-party.ts";
+export { mySocialParty } from "./party-views.ts";
+export { launchReadyParty } from "./party-launch.ts";

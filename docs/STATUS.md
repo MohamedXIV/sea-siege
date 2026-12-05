@@ -76,3 +76,6 @@ Separate sibling branch feat/social-relationships from #84 7b49e4a, not #85. See
 
 ## Moderated match chat #77/#76 (2026-12-05)
 Dependent on #86 8d4f188 green. See [MODERATED_MATCH_CHAT.md](./MODERATED_MATCH_CHAT.md). Default-off private chat pilot, member-only reads/sends, owner-provisioned ACL, report snapshot, mute/ban/revoke chat-only, quota and TTL. New CI pending, runtime/retention/appeal/identity gates open. No merge/deploy.
+
+## Notifications / Parties #80/#78 (2026-12-05)
+See [NOTIFICATIONS_PARTIES.md](./NOTIFICATIONS_PARTIES.md). Parent #87 exact 2349538 green; recipient inbox, default-off invite-only parties, revision/TTL/consent, full-roster atomic casual launch, mixed-party queue deferred. New CI pending. Runtime/UI/owner/integration gates remain; no merge/deploy.

@@ -651,6 +651,29 @@ export const chatSanction=table({name:"chat_sanction"},{
   accountId:t.u64().primaryKey(),reportId:t.u64(),kind:t.string(),untilUs:t.i64(),
 });
 
+/** Bounded recipient-only inbox. Event references, never user-authored text. */
+export const socialNotification=table({name:"social_notification"},{
+  id:t.u64().primaryKey().autoInc(),eventKey:t.string().unique(),recipientId:t.u64().index("btree"),
+  actorId:t.u64(),kind:t.string(),sourceId:t.u64(),createdAtUs:t.i64(),read:t.bool(),
+});
+export const partyControl=table({name:"party_control"},{id:t.u32().primaryKey(),enabled:t.bool()});
+export const socialParty=table({name:"social_party"},{
+  id:t.u64().primaryKey().autoInc(),leaderId:t.u64(),revision:t.u32(),expiresAtUs:t.i64(),lastMatchId:t.u64(),
+});
+export const partyMember=table({name:"party_member"},{
+  accountId:t.u64().primaryKey(),partyId:t.u64().index("btree"),joinedAtUs:t.i64(),readyRevision:t.u32(),
+});
+export const partyInvite=table({name:"party_invite"},{
+  id:t.u64().primaryKey().autoInc(),pairKey:t.string().unique(),partyId:t.u64().index("btree"),
+  recipientId:t.u64().index("btree"),inviterId:t.u64(),revision:t.u32(),expiresAtUs:t.i64(),
+});
+export const partyExpiry=table({name:"party_expiry"},{
+  scheduledId:t.u64().primaryKey().autoInc(),partyId:t.u64().unique(),dueAtUs:t.i64(),scheduledAt:t.scheduleAt(),
+});
+export const partyInviteExpiry=table({name:"party_invite_expiry"},{
+  scheduledId:t.u64().primaryKey().autoInc(),inviteId:t.u64().unique(),dueAtUs:t.i64(),scheduledAt:t.scheduleAt(),
+});
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -664,5 +687,6 @@ const spacetimedb = schema({
   recentPlayerResults, recentMatchmakingTickets, matchOrigin,
   socialRelationship, socialBlock, socialPresenceSession, socialPresenceExpiry,
   chatControl, moderationOperator, chatMute, chatMessage, chatExpiry, chatReport, chatSanction,
+  socialNotification, partyControl, socialParty, partyMember, partyInvite, partyExpiry, partyInviteExpiry,
 });
 export default spacetimedb;

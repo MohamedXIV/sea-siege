@@ -4,6 +4,8 @@ import { consumeAdmissionWindow,requireAdmissionOpen } from "./match-admission.t
 import { ADMISSION_WINDOWS } from "./sim/admission-policy.ts";
 import { SOCIAL_RULES as rules,socialPairKey,socialDirectionKey,validSocialPair,relationshipPerspective } from "./sim/social-policy.ts";
 import { socialContactAllowed } from "./social-access.ts";
+import { notifySocial } from "./social-notifications.ts";
+import { leaveSharedPartyOnBlock } from "./party-lifecycle.ts";
 
 type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
 function ownAccount(ctx:Ctx):bigint{
@@ -53,7 +55,8 @@ export const requestFriend=spacetimedb.reducer({targetId:t.u64()},(ctx,{targetId
   consumeAdmissionWindow(ctx,"global:social_request",ADMISSION_WINDOWS.hourUs,rules.maxRequestsGlobalHour,"Friend request rate limit reached");
   consumeAdmissionWindow(ctx,"account:social_request:"+actor,ADMISSION_WINDOWS.hourUs,rules.maxRequestsPerAccountHour,"Friend request rate limit reached");
   const now=ctx.timestamp.microsSinceUnixEpoch;
-  ctx.db.socialRelationship.insert({id:0n,pairKey,requesterId:actor,recipientId:targetId,state:"pending",createdAtUs:now,updatedAtUs:now});
+  const row=ctx.db.socialRelationship.insert({id:0n,pairKey,requesterId:actor,recipientId:targetId,state:"pending",createdAtUs:now,updatedAtUs:now});
+  notifySocial(ctx,targetId,actor,"friend-request",row.id);
 });
 export const acceptFriend=spacetimedb.reducer({relationshipId:t.u64()},(ctx,{relationshipId})=>{
   const actor=ownAccount(ctx);
@@ -67,6 +70,7 @@ export const acceptFriend=spacetimedb.reducer({relationshipId:t.u64()},(ctx,{rel
   if(countRelationships(ctx,actor).friend>=rules.maxFriends||
      countRelationships(ctx,row.requesterId).friend>=rules.maxFriends)throw unavailable();
   ctx.db.socialRelationship.id.update({...row,state:"friend",updatedAtUs:ctx.timestamp.microsSinceUnixEpoch});
+  notifySocial(ctx,row.requesterId,actor,"friend-accepted",row.id);
 });
 /** Cancel outgoing, decline incoming, remove accepted. No effect on blocks.
  * Missing or another actor's generation is a uniform no-op. */
@@ -89,6 +93,7 @@ export const blockPlayer=spacetimedb.reducer({targetId:t.u64()},(ctx,{targetId})
   const old=ctx.db.socialRelationship.pairKey.find(socialPairKey(actor,targetId));
   if(old)ctx.db.socialRelationship.id.delete(old.id);
   ctx.db.socialBlock.insert({id:0n,directionKey,ownerId:actor,targetId,createdAtUs:ctx.timestamp.microsSinceUnixEpoch});
+  leaveSharedPartyOnBlock(ctx,actor,targetId);
 });
 export const unblockPlayer=spacetimedb.reducer({blockId:t.u64()},(ctx,{blockId})=>{
   const actor=ownAccount(ctx);
