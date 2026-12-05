@@ -40,3 +40,6 @@ PR #84 branch feat/matchmaking-tickets only; parent #69/#82/#83 untouched. See m
 
 ## Social foundation #75 (2026-12-05)
 Separate sibling branch feat/social-relationships from #84 7b49e4a, not #85. See [SOCIAL_RELATIONSHIPS.md](./SOCIAL_RELATIONSHIPS.md). Private canonical relationships, explicit consent, directional blocks, bilateral profile lookup guard, scoped bounded views and accepted mutation limits. New CI pending. Presence/moderation and real runtime proof remain. #85 exact e44fae2 CI green, positive ranked Standalone pending due to workflow 403 and unavailable ShellWarden; do not mark closed. No merge/deploy.
+
+## Moderated match chat #77/#76 (2026-12-05)
+Dependent on #86 8d4f188 green. See [MODERATED_MATCH_CHAT.md](./MODERATED_MATCH_CHAT.md). Default-off private chat pilot, member-only reads/sends, owner-provisioned ACL, report snapshot, mute/ban/revoke chat-only, quota and TTL. New CI pending, runtime/retention/appeal/identity gates open. No merge/deploy.

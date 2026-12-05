@@ -623,6 +623,34 @@ export const socialPresenceExpiry = table(
     dueAtUs: t.i64(), scheduledAt: t.scheduleAt() },
 );
 
+/** Private owner-provisioned pilot switch and moderator ACL. No bootstrap
+ * or grant reducer; empty tables mean no chat and no moderator access. */
+export const chatControl=table({name:"chat_control"},{id:t.u32().primaryKey(),enabled:t.bool()});
+export const moderationOperator=table({name:"moderation_operator"},{identity:t.identity().primaryKey(),role:t.string()});
+export const chatMute=table({name:"chat_mute"},{
+  id:t.u64().primaryKey().autoInc(),directionKey:t.string().unique(),ownerId:t.u64().index("btree"),targetId:t.u64(),
+});
+export const chatMessage=table({name:"chat_message"},{
+  id:t.u64().primaryKey().autoInc(),matchId:t.u64().index("btree"),accountId:t.u64(),
+  nonceKey:t.string().unique(),handle:t.string(),body:t.string(),createdAtUs:t.i64(),expiresAtUs:t.i64(),
+});
+export const chatExpiry=table({name:"chat_expiry"},{
+  scheduledId:t.u64().primaryKey().autoInc(),messageId:t.u64().unique(),dueAtUs:t.i64(),scheduledAt:t.scheduleAt(),
+});
+/** Evidence survives message pruning. Reports never automatically punish. */
+export const chatReport=table({name:"chat_report"},{
+  id:t.u64().primaryKey().autoInc(),reportKey:t.string().unique(),reporterId:t.u64().index("btree"),
+  targetId:t.u64(),messageId:t.u64(),matchId:t.u64(),body:t.string(),handle:t.string(),
+  messageAtUs:t.i64(),reportedAtUs:t.i64(),reason:t.string(),state:t.string().index("btree"),
+  decision:t.string(),reviewedBy:t.string(),reviewedAtUs:t.i64(),
+  revokedBy:t.string(),revokedAtUs:t.i64(),
+});
+/** Chat-only send restriction, not a game or authentication ban. Generation
+ * is the exact reviewed report; expiration is evaluated at send time. */
+export const chatSanction=table({name:"chat_sanction"},{
+  accountId:t.u64().primaryKey(),reportId:t.u64(),kind:t.string(),untilUs:t.i64(),
+});
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -635,5 +663,6 @@ const spacetimedb = schema({
   matchmakingTicket, matchmakingTicketExpiry, matchmakingRetry,
   recentPlayerResults, recentMatchmakingTickets, matchOrigin,
   socialRelationship, socialBlock, socialPresenceSession, socialPresenceExpiry,
+  chatControl, moderationOperator, chatMute, chatMessage, chatExpiry, chatReport, chatSanction,
 });
 export default spacetimedb;

@@ -725,3 +725,6 @@ export { mySocialRelationships, mySocialBlocks } from "./social-views.ts";
 
 export { renewMySocialPresence, leaveMySocialPresence, onSocialDisconnect, expireSocialPresence } from "./social-presence.ts";
 export { myFriendPresence } from "./social-views.ts";
+
+export { sendMatchChat,readMatchChat,expireMatchChat } from "./match-chat.ts";
+export { muteChatPlayer,unmuteChatPlayer,myChatMutes,reportChatMessage,listPendingChatReports,resolveChatReport,revokeChatSanction } from "./chat-moderation.ts";
