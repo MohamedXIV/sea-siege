@@ -722,3 +722,6 @@ export {
 
 export { requestFriend, acceptFriend, removeFriend, blockPlayer, unblockPlayer } from "./social-relationships.ts";
 export { mySocialRelationships, mySocialBlocks } from "./social-views.ts";
+
+export { renewMySocialPresence, leaveMySocialPresence, onSocialDisconnect, expireSocialPresence } from "./social-presence.ts";
+export { myFriendPresence } from "./social-views.ts";

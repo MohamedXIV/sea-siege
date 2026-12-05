@@ -25,3 +25,10 @@ export function relationshipPerspective(row:Relationship,accountId:bigint):"frie
   if(row.state!=="pending")return null;
   return row.requesterId===accountId?"outgoing":"incoming";
 }
+
+/** Opt-in lease, not transport-connected truth. An active visible client may
+ * renew after one minute; no writes for early renewals, no idle polling. */
+export const PRESENCE_RULES={
+  maxConnectionsPerAccount:4, leaseUs:120_000_000n, minRenewalUs:60_000_000n,
+  maxStartsPerAccountHour:24,maxStartsGlobalHour:2000,
+} as const;

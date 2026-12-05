@@ -41,3 +41,28 @@ export const mySocialBlocks=spacetimedb.view({name:"my_social_blocks",public:tru
   }
   return result.sort((a,b)=>a.blockId<b.blockId?-1:a.blockId>b.blockId?1:0);
 });
+
+const friendPresenceRow=t.row("MyFriendPresence",{accountId:t.u64().primaryKey(),online:t.bool()});
+/** Accepted friends only. Online means at least one retained opt-in lease,
+ * not transport truth. Expiry is eventually consistent if scheduler delayed. */
+export const myFriendPresence=spacetimedb.view({name:"my_friend_presence",public:true},t.array(friendPresenceRow),ctx=>{
+  const account=ctx.db.playerAccount.identity.find(ctx.sender);
+  if(!account||!ctx.db.playerProfile.accountId.find(account.id))return [];
+  const result:{accountId:bigint;online:boolean}[]=[];
+  let seen=0;
+  for(const rows of [ctx.db.socialRelationship.requesterId.filter(account.id),ctx.db.socialRelationship.recipientId.filter(account.id)]){
+    for(const row of rows){
+      if(++seen>rules.maxFriends+rules.maxIncoming+rules.maxOutgoing)throw Error("Social relationship bound violated");
+      if(relationshipPerspective(row,account.id)!=="friend")continue;
+      const peer=row.requesterId===account.id?row.recipientId:row.requesterId;
+      if(peer===account.id||!ctx.db.playerProfile.accountId.find(peer)||
+         ctx.db.socialBlock.directionKey.find(socialDirectionKey(account.id,peer))||
+         ctx.db.socialBlock.directionKey.find(socialDirectionKey(peer,account.id)))continue;
+      let online=false;
+      for(const _ of ctx.db.socialPresenceSession.accountId.filter(peer)){online=true;break;}
+      if(result.length>=rules.maxFriends)throw Error("Friend capacity invariant violated");
+      result.push({accountId:peer,online});
+    }
+  }
+  return result.sort((a,b)=>a.accountId<b.accountId?-1:a.accountId>b.accountId?1:0);
+});

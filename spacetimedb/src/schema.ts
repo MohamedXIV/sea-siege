@@ -610,6 +610,19 @@ export const socialBlock = table(
     ownerId: t.u64().index("btree"), targetId: t.u64(), createdAtUs: t.i64() },
 );
 
+/** Explicit opt-in presence leases, one per actual connection. No public
+ * session IDs, identity, last-seen times or connection counts. */
+export const socialPresenceSession = table(
+  { name: "social_presence_session" },
+  { connectionKey: t.string().primaryKey(), accountId: t.u64().index("btree"),
+    refreshedAtUs: t.i64(), expiresAtUs: t.i64() },
+);
+export const socialPresenceExpiry = table(
+  { name: "social_presence_expiry" },
+  { scheduledId: t.u64().primaryKey().autoInc(), connectionKey: t.string().unique(),
+    dueAtUs: t.i64(), scheduledAt: t.scheduleAt() },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -621,6 +634,6 @@ const spacetimedb = schema({
   playerAccount, playerProfile, playerMatchResult, playerStats,
   matchmakingTicket, matchmakingTicketExpiry, matchmakingRetry,
   recentPlayerResults, recentMatchmakingTickets, matchOrigin,
-  socialRelationship, socialBlock,
+  socialRelationship, socialBlock, socialPresenceSession, socialPresenceExpiry,
 });
 export default spacetimedb;
