@@ -20,9 +20,9 @@ it("playable alpha: human vs normal AI, expansion, harvesting, fleet combat, res
   test.clock.advance(TimeDuration.fromMillis(1000));
   test.withReducerTx(host,ctx=>mod.registerPlayerProfile(ctx,{handle:"alpha_captain"}));
   function launch(){
-    const previous=new Set(mod.myMatches(test.viewContext(host)).map(m=>m.id));
+    const previous=new Set([...test.db.match.iter()].map(m=>m.id));
     test.withReducerTx(host,ctx=>mod.createMatch(ctx,{maxSlots:2}));
-    const id=mod.myMatches(test.viewContext(host)).find(m=>!previous.has(m.id))!.id;
+    const id=[...test.db.match.iter()].find(m=>!previous.has(m.id))!.id;
     test.withReducerTx(host,ctx=>mod.addBot(ctx,{matchId:id,difficulty:"normal"}));
     test.withReducerTx(host,ctx=>mod.startMatch(ctx,{matchId:id}));
     expect(test.db.match.id.find(id)?.phase).toBe("active");
