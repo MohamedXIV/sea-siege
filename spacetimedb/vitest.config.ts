@@ -10,9 +10,8 @@ import { existsSync, readFileSync } from "node:fs";
 // graph in Vitest only, retaining the locked native portable datastore WASM.
 // No production resolver changes, mock scans, duck-typing or weakened tests.
 const require = createRequire(import.meta.url);
-const serverBundle = require.resolve("spacetimedb/server");
 const testBundle = require.resolve("spacetimedb/server/test-utils");
-const sdkRoot = resolve(dirname(serverBundle), "../..");
+const sdkRoot = resolve(dirname(testBundle), "../../..");
 const version = JSON.parse(readFileSync(resolve(sdkRoot,"package.json"),"utf8")).version;
 if (version !== "2.14.0") throw new Error("Review SDK source-alias workaround before upgrading from 2.14.0");
 const serverSource = resolve(sdkRoot,"src/server/index.ts");
