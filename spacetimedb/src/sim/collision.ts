@@ -80,6 +80,26 @@ export function canSweepVessel(
   env: CollisionEnvironment, excludeVesselId?: bigint,
 ): boolean {
   assertEnvironment(env, radius);
+  return sweepValidated(from,to,radius,env,excludeVesselId);
+}
+
+/** Authoritative, transaction-local snapshot only. Validate geometry once,
+ * then reuse for a route search or one vessel's movement legs and re-path.
+ * The caller must not mutate geometry until this prepared sweep is finished.
+ */
+export function prepareVesselSweep(env:CollisionEnvironment,radius:number,excludeVesselId?:bigint){
+  assertEnvironment(env,radius);
+  return (from:WorldPoint,to:WorldPoint)=>sweepValidated(from,to,radius,env,excludeVesselId);
+}
+export function prepareNavigationBlocker(env:CollisionEnvironment,radius:number,excludeVesselId?:bigint){
+  const sweep=prepareVesselSweep(env,radius,excludeVesselId);
+  return (x:number,y:number)=>{
+    const point={x:x+.5,y:y+.5};
+    return !sweep(point,point);
+  };
+}
+function sweepValidated(from:WorldPoint,to:WorldPoint,radius:number,
+  env:CollisionEnvironment,excludeVesselId?:bigint):boolean{
   if (!validPoint(from) || !validPoint(to)) return false;
   const size = env.mapCells;
   if ([from.x, to.x].some(x => x < radius || x > size - radius) ||
@@ -100,8 +120,15 @@ export function canSweepVessel(
     if (segmentIntersectsExpandedRect(from, to, rect.x, rect.y,
       rect.x + rect.width, rect.y + rect.height, radius)) return false;
   }
+  const minX=Math.min(from.x,to.x),maxX=Math.max(from.x,to.x);
+  const minY=Math.min(from.y,to.y),maxY=Math.max(from.y,to.y);
   for (const vessel of env.vessels ?? []) {
     if (vessel.id === excludeVesselId) continue;
+    // Conservative broad phase: a center outside the expanded swept AABB
+    // cannot collide. Keep the exact closest-approach test for candidates.
+    const extent=radius+vessel.radius+COLLISION_RULES.epsilon;
+    if(vessel.x<minX-extent||vessel.x>maxX+extent||
+       vessel.y<minY-extent||vessel.y>maxY+extent)continue;
     if (segmentHitsVessel(from, to, vessel, radius)) return false;
   }
   return true;
