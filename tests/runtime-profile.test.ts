@@ -701,6 +701,9 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     expect(rows(guest.conn,"myPlayerStats")).toEqual([]);
     expect(rows(guest.conn,"myRecentMatchResults")).toEqual([]);
 
+    const frozen=canarySql("SELECT origin, season_id, algorithm_version FROM competitive_start WHERE match_id = "+matchId)[0];
+    expect(frozen).toEqual([["manual","",""]]);
+    expect(canarySql("SELECT eligible FROM competitive_assessment WHERE match_id = "+matchId)[0]).toEqual([[false]]);
     const placement=await playerA.conn.procedures.getMyMatchPlacements({matchId});
     expect(placement).toHaveLength(1);
     expect(placement[0]?.complete).toBe(true);
@@ -722,10 +725,13 @@ it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and ma
     expect(rows(reloadA.conn,"myRecentMatchResults")).toEqual(resultsA);
     expect(await reloadA.conn.procedures.getMyMatchPlacements({matchId})).toEqual(placement);
     console.log("REAL_MATCH_PLACEMENTS: authoritative deadline placements, member isolation, compaction and reload passed");
+    expect(canarySql("SELECT origin, season_id, algorithm_version FROM competitive_start WHERE match_id = "+matchId)[0]).toEqual(frozen);
+    expect(canarySql("SELECT eligible FROM competitive_assessment WHERE match_id = "+matchId)[0]).toEqual([[false]]);
+    console.log("REAL_COMPETITIVE_EVIDENCE: start snapshot and disabled terminal assessment survived compaction");
 
     // Raw private stats/results tables must deny direct SQL reads for guests and registered players alike.
     for(const token of [guest.token,playerA.token]){
-      for(const table of ["player_match_result","player_stats","recent_player_results","faction_elimination","match_placement"]){
+      for(const table of ["player_match_result","player_stats","recent_player_results","faction_elimination","match_placement","competitive_start","competitive_assessment"]){
         const forbidden=await fetch(host+"/v1/database/"+retentionCanaryDatabase+"/sql",{
           method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
           body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),

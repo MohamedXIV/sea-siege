@@ -43,3 +43,6 @@ PR #84 branch feat/matchmaking-tickets only; parent #69/#82/#83 untouched. See m
 
 ## #74 authoritative placements candidate
 #85 pure candidate 37b165e Gameplay 47499833278 completed green. Continue on feat/competitive-rating-design; additive private elimination evidence + immutable placement snapshot + explicit member-only lookup, pure/harness/SDK tests. See MATCH_PLACEMENTS.md. No live MMR/Ranked, no historical backfill, no merge/cloud. Refresh exact-head CI; prior #84 retry smoke still outstanding. Next ranked eligibility/start roster and owner policy review; do not proceed to rated writes without approval.
+
+## #74 competitive eligibility evidence (current)
+#85 placements 7d0b31d exact Gameplay 47503070278 completed green. New disabled competitive evidence snapshot/assessment on same branch; see COMPETITIVE_ELIGIBILITY.md. Start-time accounts frozen, all rating denied, no changes to existing descriptive stats or gameplay. New pure/harness/SDK tests; refresh exact CI. Next rating ledger candidate (not activated) and indexed leaderboard investigation; owner policy approval and standalone runtime gates still required before rated integration. No merge/cloud publish.

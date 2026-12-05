@@ -30,3 +30,6 @@ Pure candidate tests in tests/rating-candidate.test.mjs include equal-rating fix
 
 ## Authoritative placement implementation candidate
 See [MATCH_PLACEMENTS.md](MATCH_PLACEMENTS.md) for descriptive placement evidence added after pure rating candidate. No change to casual winner or competitive eligibility; no approved rating policy. Existing historical missing elimination evidence yields incomplete/absent, never inferred. Exact-head CI and new SDK smoke pending.
+
+## Competitive start evidence candidate
+See [COMPETITIVE_ELIGIBILITY.md](COMPETITIVE_ELIGIBILITY.md). Private immutable start roster and terminal denial evidence implemented with no enabled ranked policy. Empty season/algorithm intentionally unapproved; structural validation is not authorization. Rating writes remain a separate reviewed slice.
