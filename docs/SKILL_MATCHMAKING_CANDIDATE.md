@@ -14,3 +14,6 @@ One ranked scope per approved season and algorithm; currently no such approved s
 
 ## Verification and next gate
 Eight pure tests include exact bands, mutual pair fairness, FIFO/group size/backtracking, exclusions, busy/expiry/wake, malformed/duplicate/scope, budget exhaustion and 300 seeded small-queue brute-force oracle comparisons. Production unchanged; exact-head CI to verify. Existing Standalone evidence applies to previous code; no new live skill-matching runtime proof is implied. Owner policy approval, verified-account/privacy and anti-abuse design, authoritative ranked creation + frozen roster, nonoverlap through rating settlement, bounded outbox separated from finish, exhaustion/liveness strategy, actual ranked 2–4 player integration and Maincloud energy/human playtests remain open. No merge/deployment.
+
+## Competitive integration follow-up
+See [COMPETITIVE_INTEGRATION.md](./COMPETITIVE_INTEGRATION.md): separate provisional ranked cap of 20 canonical queued tickets proves complete DFS within 8192 steps, while retaining the generic 64-candidate selector and casual cap. New unregistered wrapper/admission planner and adversarial tests; no production queue or scheduler integration. No approved ranked policy.

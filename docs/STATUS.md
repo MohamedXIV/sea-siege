@@ -91,3 +91,5 @@ Leaderboard candidate correction: 606f96d first CI failed two compound-index DB 
 
 
 > **2026-12-05 skill matchmaking candidate:** parent 110b4ad Gameplay green and prior actual Standalone 6/6 verified. Pure selection ff6a9b6 + tests; [contract](./SKILL_MATCHMAKING_CANDIDATE.md). No live ranked, scheduler changes or approved policy. New exact CI pending.
+
+> **2026-12-05 #74 competitive integration candidate:** exact a820d5b baseline Gameplay 47519247964 green (272 unit/118 DB). [Policy and bounded search/admission contract](./COMPETITIVE_INTEGRATION.md): isolated pure candidate, separate ranked cap 20 (proven 7695 <=8192 DFS steps), no production imports or schema change. Exact new CI pending; DB assignment/outbox, positive runtime and owner/release gates open. No Ranked/public leaderboard, merge or deploy.
