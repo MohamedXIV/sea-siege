@@ -22,6 +22,7 @@ import { canArmMobileOrder } from "./input/mobile-order-eligibility";
 import { canHandleWorldPointer } from "./input/world-pointer-gate";
 import { gameSettingsStore } from "../settings/settings-store";
 import { shipWakeSegments } from "./vfx/ship-wake";
+import { weaponPresentation, muzzlePoint, recoilDistance } from "./vfx/weapon-presentation";
 import { ECONOMY_RULES } from "../../spacetimedb/src/sim/economy";
 import {
   RESOURCE_TYPES, type AdvancedResourceKind,
@@ -45,6 +46,8 @@ interface VesselArt {
   container: Phaser.GameObjects.Container;
   hull: Phaser.GameObjects.Graphics;
   turret: Phaser.GameObjects.Graphics;
+  barrel: Phaser.GameObjects.Graphics;
+  lastShotAtMs: number | null;
   highlight: Phaser.GameObjects.Graphics;
   wake: Phaser.GameObjects.Graphics;
   motion: SnapshotBuffer;
@@ -57,6 +60,8 @@ interface VesselArt {
 interface BuildingArt {
   image: Phaser.GameObjects.Image;
   turret?: Phaser.GameObjects.Graphics;
+  barrel?: Phaser.GameObjects.Graphics;
+  lastShotAtMs: number | null;
   key: string;
   hp: number;
 }
@@ -110,6 +115,7 @@ export class SeaScene extends Phaser.Scene {
   private effectsGraphics!: Phaser.GameObjects.Graphics;
   private projectiles = new Map<bigint, ProjectileArt>();
   private seenImpactIds = new Set<bigint>();
+  private combatBaselineReady = false;
   private effects: CombatEffect[] = [];
   private attackTargets = new Map<bigint, { targetType: string; targetId: bigint }>();
   private vessels = new Map<bigint, VesselArt>();
@@ -336,10 +342,12 @@ export class SeaScene extends Phaser.Scene {
     for (const art of this.buildings.values()) {
       art.image.destroy();
       art.turret?.destroy();
+      art.barrel?.destroy();
     }
     this.buildings.clear();
     this.projectiles.clear();
     this.seenImpactIds.clear();
+    this.combatBaselineReady = false;
     this.projectileGraphics?.clear();
     this.effects = [];
     this.effectsGraphics?.clear();
@@ -850,13 +858,18 @@ export class SeaScene extends Phaser.Scene {
       this.deposits.clear();
       if (matchId !== null) this.focusHome();
     }
-    if (!state.activeMatch || state.activeMatch.phase !== "active") return;
+    if (!state.activeMatch || state.activeMatch.phase !== "active" ||
+        state.status !== "connected" || state.subscriptionStatus !== "applied") {
+      this.combatBaselineReady = false;
+      return;
+    }
     this.syncMap(state);
     this.syncBuildings(state.battleStructures);
     this.syncShips(state.battleShips);
     this.syncAttackOrders(state);
-    this.syncProjectiles(state);
-    this.syncImpacts(state);
+    this.syncProjectiles(state, this.combatBaselineReady);
+    this.syncImpacts(state, this.combatBaselineReady);
+    this.combatBaselineReady = true;
     if (this.centeredMatchId !== matchId && state.myStructures
       .some(st => st.kind === "command_core")) {
       this.focusHome();
@@ -955,6 +968,7 @@ export class SeaScene extends Phaser.Scene {
         );
         art.image.destroy();
         art.turret?.destroy();
+        art.barrel?.destroy();
         this.buildings.delete(id);
       }
     }
@@ -968,8 +982,9 @@ export class SeaScene extends Phaser.Scene {
         const image = this.add.image(st.gridX * TILE, st.gridY * TILE, key)
           .setOrigin(0, 0).setDepth(10);
         art = {
-          image, key, hp: st.hp,
+          image, key, hp: st.hp, lastShotAtMs: null,
           turret: st.kind === "cannon" ? this.add.graphics().setDepth(16) : undefined,
+          barrel: st.kind === "cannon" ? this.add.graphics().setDepth(16) : undefined,
         };
         this.buildings.set(st.id, art);
       } else {
@@ -996,10 +1011,15 @@ export class SeaScene extends Phaser.Scene {
         gfx.setRotation(st.turretAngleDeg * Math.PI / 180);
         gfx.fillStyle(st.complete && st.connected ? 0x111827 : 0x475569, 1);
         gfx.fillRect(-7, -7, 14, 14);
-        gfx.fillStyle(st.complete && st.connected ? 0xe2e8f0 : 0x64748b, 1);
-        gfx.fillRect(0, -3, 19, 6);
-        gfx.fillStyle(0xfbbf24, 0.8);
-        gfx.fillRect(15, -2, 4, 4);
+        if (!art.barrel) art.barrel = this.add.graphics().setDepth(16);
+        const barrel = art.barrel;
+        const length = weaponPresentation("cannon").barrelLengthPx;
+        barrel.clear();
+        barrel.fillStyle(st.complete && st.connected ? 0xe2e8f0 : 0x64748b, 1);
+        barrel.fillRect(0, -3, length, 6);
+        barrel.fillStyle(0xfbbf24, 0.8);
+        barrel.fillRect(length - 4, -2, 4, 4);
+        this.positionCannonBarrel(art);
       }
     }
     this.drawBuildingHighlight();
@@ -1055,9 +1075,10 @@ export class SeaScene extends Phaser.Scene {
         const highlight = this.add.graphics();
         const hull = this.add.graphics();
         const turret = this.add.graphics();
-        container.add([wake, highlight, hull, turret]);
+        const barrel = this.add.graphics();
+        container.add([wake, highlight, hull, turret, barrel]);
         art = {
-          container, hull, turret, highlight, wake,
+          container, hull, turret, barrel, lastShotAtMs: null, highlight, wake,
           motion: new SnapshotBuffer({ capacity: 16, maxExtrapolationMs: 120 }),
           lastSnapshot: null, kind: "", slot: -1, hp: ship.hp,
         };
@@ -1105,7 +1126,7 @@ export class SeaScene extends Phaser.Scene {
    * Authoritative projectile rows arrive at the 10Hz combat cadence. The client
    * only interpolates their presentation; damage still resolves server-side.
    */
-  private syncProjectiles(state: SpacetimeClientState): void {
+  private syncProjectiles(state: SpacetimeClientState, playNewEffects: boolean): void {
     const seen = new Set<bigint>();
     for (const row of state.battleProjectiles) {
       seen.add(row.id);
@@ -1123,17 +1144,9 @@ export class SeaScene extends Phaser.Scene {
         existing.remainingRange = row.remainingRange;
         continue;
       }
-      const muzzle = row.sourceType === "ship"
-        ? this.vessels.get(row.sourceId)?.container
-        : undefined;
-      const building = row.sourceType === "structure"
-        ? this.buildings.get(row.sourceId)?.image : undefined;
-      if (muzzle) this.spawnEffect("muzzle", muzzle.x, muzzle.y, 130);
-      else if (building) this.spawnEffect(
-        "muzzle",
-        building.x + building.displayWidth / 2,
-        building.y + building.displayHeight / 2, 130,
-      );
+      // Snapshot hydration still draws existing shells, but does not replay
+      // their launch flash/recoil. Only a newly observed live shot kicks a barrel.
+      if (playNewEffects) this.presentShot(row.sourceType, row.sourceId);
       this.projectiles.set(row.id, {
         displayX: row.x, displayY: row.y,
         serverX: row.x, serverY: row.y,
@@ -1147,7 +1160,39 @@ export class SeaScene extends Phaser.Scene {
     }
   }
 
-  private syncImpacts(state: SpacetimeClientState): void {
+  private presentShot(sourceType: string, sourceId: bigint): void {
+    const preference = gameSettingsStore.getSnapshot().accessibility.reducedMotion;
+    const reduce = preference === "on" || (preference === "system" &&
+      typeof window !== "undefined" && typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const ship = sourceType === "ship" ? this.vessels.get(sourceId) : undefined;
+    const cannon = sourceType === "structure" ? this.buildings.get(sourceId) : undefined;
+    if (ship) {
+      const profile = weaponPresentation(ship.kind);
+      const muzzle = muzzlePoint(ship.container.x + ship.barrel.x,
+        ship.container.y + ship.barrel.y, ship.barrel.rotation, profile);
+      this.spawnEffect("muzzle", muzzle.x, muzzle.y, profile.flashMs);
+      ship.lastShotAtMs = reduce ? null : this.elapsed;
+    } else if (cannon?.barrel) {
+      const profile = weaponPresentation("cannon");
+      const muzzle = muzzlePoint(cannon.barrel.x, cannon.barrel.y, cannon.barrel.rotation, profile);
+      this.spawnEffect("muzzle", muzzle.x, muzzle.y, profile.flashMs);
+      cannon.lastShotAtMs = reduce ? null : this.elapsed;
+    }
+  }
+
+  private positionCannonBarrel(art: BuildingArt): void {
+    if (!art.turret || !art.barrel) return;
+    const angle = art.turret.rotation;
+    const kick = recoilDistance(weaponPresentation("cannon"),
+      art.lastShotAtMs === null ? Infinity : this.elapsed - art.lastShotAtMs);
+    art.barrel.setRotation(angle).setPosition(
+      art.turret.x - Math.cos(angle) * kick,
+      art.turret.y - Math.sin(angle) * kick,
+    );
+  }
+
+  private syncImpacts(state: SpacetimeClientState, playNewEffects: boolean): void {
     const live = new Set<bigint>();
     for (const impact of state.battleImpacts) {
       live.add(impact.id);
@@ -1156,6 +1201,7 @@ export class SeaScene extends Phaser.Scene {
       // Effects are ONLY drawn at the true authoritative swept-collision
       // or maximum-flight endpoint, not a stale, lagging client sprite.
       this.projectiles.delete(impact.projectileId);
+      if (!playNewEffects) continue;
       this.spawnEffect(
         impact.kind === "hit" ? "hit" : "splash",
         impact.x * TILE, impact.y * TILE,
@@ -1330,8 +1376,10 @@ export class SeaScene extends Phaser.Scene {
     turret.clear();
     turret.fillStyle(0x0f172a, 1);
     turret.fillRect(-5, -5, 10, 10);
-    turret.fillStyle(0xe2e8f0, 1);
-    turret.fillRect(0, -2.5, isScout ? 10 : isGunboat ? 14 : 18, 5);
+    const barrel = art.barrel;
+    barrel.clear();
+    barrel.fillStyle(0xe2e8f0, 1);
+    barrel.fillRect(0, -2.5, weaponPresentation(ship.kind).barrelLengthPx, 5);
   }
 
   update(_time: number, delta: number): void {
@@ -1369,6 +1417,10 @@ export class SeaScene extends Phaser.Scene {
         art.hull.setRotation(sample.hullAngle);
         art.turret.setRotation(sample.turretAngle);
       }
+      const angle = art.turret.rotation;
+      const kick = recoilDistance(weaponPresentation(art.kind),
+        art.lastShotAtMs === null ? Infinity : this.elapsed - art.lastShotAtMs);
+      art.barrel.setRotation(angle).setPosition(-Math.cos(angle) * kick, -Math.sin(angle) * kick);
       art.highlight.clear();
       if (ship.ownerSlot === ownSlot && this.selectedShipIds.has(ship.id)) {
         art.highlight.lineStyle(2, 0x38bdf8, 1);
@@ -1385,6 +1437,7 @@ export class SeaScene extends Phaser.Scene {
         art.wake.lineBetween(foam.ax, foam.ay, foam.bx, foam.by);
       }
     }
+    for (const art of this.buildings.values()) this.positionCannonBarrel(art);
     this.drawCombatOverlay(state);
     this.drawProjectiles(delta);
     this.drawEffects(delta);

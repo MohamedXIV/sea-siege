@@ -1,4 +1,7 @@
 # Sea Siege — Agent continuation & roadmap
+
+> **Current continuation — 2026-12-06 Cairo:** #69, #89, #90 and #91 merged. Stable main `13394f9842201266b150e6d3f8fc29561a71bd16` is tree-identical to the external #91 browser-tested head. See [Playable Alpha QA](PLAYABLE_ALPHA_QA.md) and [Game Feel audit](GAME_FEEL.md). The current working priority is Game Feel (presentation only first), then first-match guidance (discuss scope with owner), then strategic depth through seeded comparisons. No discretionary UI redesign, balance changes, cloud deployment/reset, offline work or expansion of online services. Ranked remains disabled; chat/party off by default. Historical branch statuses below are superseded by verified merges. Refresh remote truth before writes; exact-head CI and real browser evidence before merging gameplay-facing work.
+
 **2026-12-05 Cairo.** For Antigravity/Gemini/Codex or the next ChatGPT session. Start here; refresh exact remote heads/checks and issue comments before work. Older docs contain dated historical status, not contradictory current instructions. Owner wants meaningful batches, independently verified, not endless optimization.
 
 ## 1. Branch / PR truth
