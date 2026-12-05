@@ -18,6 +18,12 @@ export function releaseCancelledRankedAssignment(ctx: Ctx, matchId: bigint): boo
   if (assignment.disposition !== "outstanding" || assignment.entries.length !== match.maxSlots ||
       assignment.entries.length < MATCH_CAPACITY.minSlots || assignment.entries.length > MATCH_CAPACITY.publicMaxSlots ||
       new Set(assignment.entries.map(e => e.accountId)).size !== assignment.entries.length) return false;
+  let actualCount=0;
+  for(const lock of ctx.db.rankedAccountLock.matchId.filter(matchId)){
+    if(++actualCount>assignment.entries.length||
+       !assignment.entries.some(e=>e.accountId===lock.accountId&&e.ticketId===lock.ticketId))return false;
+  }
+  if(actualCount!==assignment.entries.length)return false;
   for (const e of assignment.entries) {
     const lock = ctx.db.rankedAccountLock.accountId.find(e.accountId);
     if (!lock || lock.matchId !== matchId || lock.ticketId !== e.ticketId) return false;

@@ -718,8 +718,8 @@ export const rankedStartCandidate = table(
     entries: t.array(rankedAssignmentEntry) },
 );
 const rankedOutboxPlacement = t.object("RankedOutboxPlacement", { accountId: t.u64(), rank: t.u32() });
-/** Frozen input and mutable delivery metadata. No registered settlement
- * worker. Terminal rows use a non-due sentinel, retained for audit. */
+/** Frozen input and mutable delivery metadata. Internal event-driven wakes;
+ * no public ranked admission. Terminal rows retain a non-due sentinel. */
 export const rankedRatingOutbox = table(
   { name: "ranked_rating_outbox" },
   { matchId: t.u64().primaryKey(), seasonId: t.string(), scopeKey: t.string(),
@@ -727,6 +727,23 @@ export const rankedRatingOutbox = table(
     startedAtUs: t.i64(), endedAtUs: t.i64(), placements: t.array(rankedOutboxPlacement),
     state: t.string(), attempts: t.u32(), generation: t.u32(),
     dueAtUs: t.i64().index("btree"), reason: t.string() },
+);
+
+/** Event-driven candidate wakes; no periodic sweep or public enrollment. */
+export const rankedQueueWake = table(
+  { name: "ranked_queue_wake" },
+  { scheduledId: t.u64().primaryKey().autoInc(), singleton: t.u32().unique(),
+    dueAtUs: t.i64(), scheduledAt: t.scheduleAt() },
+);
+export const rankedSettlementWake = table(
+  { name: "ranked_settlement_wake" },
+  { scheduledId: t.u64().primaryKey().autoInc(), matchId: t.u64().unique(),
+    dueAtUs: t.i64(), scheduledAt: t.scheduleAt() },
+);
+export const rankedApplyWake = table(
+  { name: "ranked_apply_wake" },
+  { scheduledId: t.u64().primaryKey().autoInc(), matchId: t.u64().unique(),
+    generation: t.u32(), dueAtUs: t.i64(), scheduledAt: t.scheduleAt() },
 );
 
 const spacetimedb = schema({
@@ -744,5 +761,6 @@ const spacetimedb = schema({
   ratingEvent, playerRating,
   rankedPilotPolicy, rankedVerification, rankedQueueTicket, rankedAssignment, rankedAccountLock,
   rankedStartCandidate, rankedRatingOutbox,
+  rankedQueueWake, rankedSettlementWake, rankedApplyWake,
 });
 export default spacetimedb;

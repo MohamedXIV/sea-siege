@@ -50,3 +50,6 @@ See [RANKED_ASSIGNMENT_CANDIDATE.md](./RANKED_ASSIGNMENT_CANDIDATE.md). Parent d
 
 ## Ranked settlement candidate (2026-12-05)
 See [RANKED_SETTLEMENT_CANDIDATE.md](./RANKED_SETTLEMENT_CANDIDATE.md). Assignment parent 6e7f8d9 exact Gameplay 47522685884 passed (278 unit/127 DB/4 selected endurance). New separate versioned start, terminal durable outbox, unregistered claim/lease/settle/fail/recover transactions, atomic ledger and lock release. New exact CI pending. No registered worker/real due-index dispatch/positive Standalone proof, no owner policy approval or live ranked. No merge/deploy.
+
+## Ranked runtime candidate (2026-12-05)
+Parent 8ea817a exact CI 47523162470 green (278 unit, 135 DB, 4 selected endurance). See [RANKED_RUNTIME_CANDIDATE.md](./RANKED_RUNTIME_CANDIDATE.md). Internal one-shot queue/claim/apply/lease watchdog, no public ranked path. Isolated real Standalone probe added; exact new CI and real runtime pending. No merge/deploy.

@@ -1,5 +1,6 @@
 import type { ReducerCtx } from "spacetimedb/server";
 import type spacetimedb from "./schema.ts";
+import { armRankedSettlementWake } from "./ranked-wakes.ts";
 import { MATCH_CAPACITY } from "./sim/capacity-policy.ts";
 import { RANKED_INTEGRATION_CANDIDATE } from "./sim/ranked-integration-candidate.ts";
 import { RATING_CANDIDATE } from "./sim/rating-candidate.ts";
@@ -125,4 +126,5 @@ export function recordRankedRatingOutbox(ctx:Ctx,matchId:bigint,roster:Roster):v
     placements:valid?derived!.input.placements:[],state:valid?"pending":"blocked",attempts:0,generation:0,
     dueAtUs:valid?ctx.timestamp.microsSinceUnixEpoch:RANKED_SETTLEMENT_CANDIDATE.inactiveDueUs,
     reason:valid?"":"invalid-terminal-evidence"});
+  if(valid)armRankedSettlementWake(ctx,matchId,ctx.timestamp.microsSinceUnixEpoch);
 }

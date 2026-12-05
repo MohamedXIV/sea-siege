@@ -2,7 +2,7 @@
 # Explicit local validation only. Never called by normal build/test or CI.
 set -euo pipefail
 usage() {
-  echo "Usage: bash scripts/run-isolated-runtime.sh [--leaderboard-only|--all-smoke] [--archive /path/to/spacetime-x86_64-unknown-linux-gnu.tar.gz]"
+  echo "Usage: bash scripts/run-isolated-runtime.sh [--leaderboard-only|--all-smoke|--ranked-only] [--archive /path/to/spacetime-x86_64-unknown-linux-gnu.tar.gz]"
   echo "Linux x86_64 / WSL. Run npm ci and npm ci --prefix spacetimedb first."
   echo "Uses fixed localhost:33017, fresh temporary HOME/data, keeps evidence; never deploys to Maincloud."
 }
@@ -12,6 +12,7 @@ while (($#)); do
   case "$1" in
     --leaderboard-only) mode=leaderboard-only; shift ;;
     --all-smoke) mode=all-smoke; shift ;;
+    --ranked-only) mode=ranked-only; shift ;;
     --archive) (($# >= 2)) || { usage; exit 2; }; archive="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
@@ -77,14 +78,20 @@ done
 [[ "$ready" == true ]] || { echo "Standalone readiness timed out"; exit 1; }
 kill -0 "$server_pid"
 node -e 'const h=require(process.argv[1]);if(h.version!=="2.14.0"||!h.schedulable)throw Error("Unexpected Standalone health");console.log("Standalone ready:",h.version)' "$report/health.json"
-if [[ "$mode" == all-smoke ]]; then
+if [[ "$mode" == ranked-only ]]; then
+  npm run test:client -- tests/ranked-runtime.test.ts --reporter=verbose 2>&1 | tee "$report/tests.log"
+elif [[ "$mode" == all-smoke ]]; then
   "$CLI" publish --no-config --server http://127.0.0.1:33017 --module-path ./spacetimedb --yes=skip-login sea-siege-runtime-ci 2>&1 | tee "$report/publish.log"
   npm run test:client -- tests/runtime-profile.test.ts --reporter=verbose 2>&1 | tee "$report/tests.log"
 else
   npm run test:client -- tests/runtime-profile.test.ts -t "real isolated leaderboard B-tree range probe" --reporter=verbose 2>&1 | tee "$report/tests.log"
 fi
 # Exit success only if the actual focused probe ran, not merely a skipped test.
-grep -Fq "REAL_LEADERBOARD_PROBE:" "$report/tests.log"
+if [[ "$mode" == ranked-only ]]; then
+  grep -Fq "REAL_RANKED_LIFECYCLE:" "$report/tests.log"
+else
+  grep -Fq "REAL_LEADERBOARD_PROBE:" "$report/tests.log"
+fi
 if [[ "$mode" == all-smoke ]]; then
   for marker in REAL_MATCHMAKING_RETRY REAL_MATCH_PLACEMENTS REAL_COMPETITIVE_EVIDENCE REAL_RATING_DISABLED; do
     grep -Fq "$marker:" "$report/tests.log" || { echo "Missing runtime evidence marker: $marker"; exit 1; }

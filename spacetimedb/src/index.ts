@@ -725,3 +725,6 @@ export {
 } from "./matchmaking.ts";
 
 export { getMyMatchPlacements } from "./match-placements.ts";
+
+// Internal scheduled candidate delivery; public ranked enrollment remains disabled.
+export { runRankedQueueWake, runRankedSettlementWake, runRankedApplyWake } from "./ranked-runtime.ts";
