@@ -1,3 +1,4 @@
+import {DEFAULT_AI_DIFFICULTY,isBotDifficulty,type BotDifficulty} from "./skirmish-options";
 import { readAndroidServerConfig } from "./android-server-config";
 import { MATCH_CAPACITY, validMatchCapacity } from "../../spacetimedb/src/sim/capacity-policy";
 import {
@@ -7,6 +8,7 @@ import {
 import type {
   Match,
   DiscoverableLobby,
+  LobbySeat,
   MatchMember,
   FactionState,
   Ship,
@@ -46,6 +48,7 @@ export interface SpacetimeClientState {
   error: string | null;
   matches: DiscoverableLobby[];
   myMatches: Match[];
+  lobbyRoster: LobbySeat[];
   activeMatchId: bigint | null;
   activeMatch: Match | null;
   myMembership: MatchMember | null;
@@ -191,6 +194,7 @@ export class SpacetimeClient {
     const conn = this.conn;
     let matches: DiscoverableLobby[] = [];
     let myMatches: Match[] = [];
+    let lobbyRoster: LobbySeat[] = [];
     let myShips: Ship[] = [];
     let myStructures: Structure[] = [];
     let myMemberships: MatchMember[] = [];
@@ -213,6 +217,7 @@ export class SpacetimeClient {
       try {
         matches = Array.from(conn.db.publicLobbies.iter());
         myMatches = Array.from(conn.db.myMatches.iter());
+        lobbyRoster = Array.from(conn.db.myLobbyRoster.iter());
         myShips = Array.from(conn.db.myShips.iter());
         myStructures = Array.from(conn.db.myStructures.iter());
         myMemberships = Array.from(conn.db.myMemberships.iter());
@@ -285,6 +290,7 @@ export class SpacetimeClient {
       error: this.error,
       matches,
       myMatches,
+      lobbyRoster: activeMatchId === null ? [] : lobbyRoster.filter(row=>row.matchId===activeMatchId),
       activeMatchId,
       activeMatch,
       myMembership,
@@ -459,6 +465,9 @@ export class SpacetimeClient {
     conn.db.myMatches.onInsert(notifyChange);
     conn.db.myMatches.onUpdate(notifyChange);
     conn.db.myMatches.onDelete(notifyChange);
+    conn.db.myLobbyRoster.onInsert(notifyChange);
+    conn.db.myLobbyRoster.onUpdate(notifyChange);
+    conn.db.myLobbyRoster.onDelete(notifyChange);
 
     conn.db.myMemberships.onInsert((_ctx, row) => {
       if (this.pendingCreateMatch) {
@@ -528,6 +537,7 @@ export class SpacetimeClient {
       .subscribe([
         "SELECT * FROM public_lobbies",
         "SELECT * FROM my_matches",
+        "SELECT * FROM my_lobby_roster",
         "SELECT * FROM my_memberships",
         "SELECT * FROM my_ships",
         "SELECT * FROM my_structures",
@@ -644,7 +654,8 @@ export class SpacetimeClient {
    * server-owned bot seat, then start it. Never impersonate a second client.
    * Phase changes and membership arrive through authorized subscriptions.
    */
-  async quickPlay(): Promise<bigint> {
+  async quickPlay(difficulty:BotDifficulty=DEFAULT_AI_DIFFICULTY): Promise<bigint> {
+    if(!isBotDifficulty(difficulty))throw new Error("Invalid bot difficulty");
     if (this.quickPlayPending) {
       throw new Error("Quick Play is already starting");
     }
@@ -693,13 +704,23 @@ export class SpacetimeClient {
           this.status !== "connected") {
         throw new Error("Connection changed during Quick Play");
       }
-      await conn.reducers.addBot({ matchId, difficulty: "normal" });
+      await conn.reducers.addBot({ matchId, difficulty });
       await conn.reducers.startMatch({ matchId });
       this.setActiveMatchId(matchId);
       return matchId;
     } finally {
       this.quickPlayPending = false;
     }
+  }
+
+  async addLobbyBot(matchId:bigint,difficulty:BotDifficulty):Promise<void>{
+    if(!this.conn||this.status!=="connected"||this.subscriptionStatus!=="applied")throw new Error("Not connected");
+    if(!isBotDifficulty(difficulty))throw new Error("Invalid bot difficulty");
+    await this.conn.reducers.addBot({matchId,difficulty});
+  }
+  async removeLobbyBot(matchId:bigint,slot:number):Promise<void>{
+    if(!this.conn||this.status!=="connected"||this.subscriptionStatus!=="applied")throw new Error("Not connected");
+    await this.conn.reducers.removeBot({matchId,slot});
   }
 
   /** Gemini gameplay actions, all authorized and validated by SpacetimeDB. */
