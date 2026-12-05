@@ -4,6 +4,8 @@ import { MATCH_CAPACITY } from "./capacity-policy.ts";
 /** Experimental storage plan. There is deliberately no approved season or
  * eligibility decision in this module. Pure planning is not authorization. */
 export const LEDGER_LIMITS={maxSeasonIdLength:32,maxRatedMatches:0xffff_ffff} as const;
+/** Candidate display policy, not approved public onboarding. */
+export const LEADERBOARD_CANDIDATE={placementMatches:10,defaultPageSize:20,maxPageSize:50} as const;
 export type RatingEventInput=Readonly<{
   matchId:bigint; seasonId:string; startedAtUs:bigint; endedAtUs:bigint;
   placements:readonly CandidatePlacement[];
@@ -11,6 +13,7 @@ export type RatingEventInput=Readonly<{
 export type RatingSnapshot=Readonly<{
   snapshotKey:string; scopeKey:string; seasonId:string; algorithmVersion:string;
   accountId:bigint; rating:number; ratedMatches:number; lastMatchId:bigint; orderKey:string;
+  leaderboardQualified:boolean;
 }>;
 export type RatingTransfer=Readonly<{
   accountId:bigint;rank:number;before:number;delta:number;after:number;
@@ -78,6 +81,7 @@ export function planRatingEvent(input:RatingEventInput,current:readonly RatingSn
        row.snapshotKey!==ratingSnapshotKey(c.seasonId,row.accountId)||
        row.orderKey!==scopedRatingOrderKey(c.seasonId,row.accountId,row.rating)||
        !Number.isInteger(row.ratedMatches)||row.ratedMatches<1||row.ratedMatches>=LEDGER_LIMITS.maxRatedMatches||
+       row.leaderboardQualified!==(row.ratedMatches>=LEADERBOARD_CANDIDATE.placementMatches)||
        row.lastMatchId===c.matchId)throw new RangeError("Invalid current rating snapshot");
     requireId(row.lastMatchId);byId.set(row.accountId,row);
   }
@@ -96,6 +100,7 @@ export function planRatingEvent(input:RatingEventInput,current:readonly RatingSn
     snapshotKey:ratingSnapshotKey(c.seasonId,t.accountId),scopeKey:c.scopeKey,seasonId:c.seasonId,
     algorithmVersion:RATING_CANDIDATE.version,accountId:t.accountId,rating:t.after,ratedMatches:t.afterMatches,
     lastMatchId:c.matchId,orderKey:scopedRatingOrderKey(c.seasonId,t.accountId,t.after),
+    leaderboardQualified:t.afterMatches>=LEADERBOARD_CANDIDATE.placementMatches,
   }));
   return {event,snapshots};
 }

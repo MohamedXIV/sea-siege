@@ -50,7 +50,7 @@ it("rolls back ledger and first participant writes if a later unique-index inser
   // Corrupt isolated fixture: unrelated snapshot holds the second player's
   // expected order key. First participant insert succeeds before collision.
   const blocker={snapshotKey:ratingSnapshotKey("other",ids[3]!),scopeKey:"fixture",seasonId:"other",
-    algorithmVersion:"fixture",accountId:ids[3]!,rating:150533,ratedMatches:1,lastMatchId:999n,
+    algorithmVersion:"fixture",accountId:ids[3]!,rating:150533,ratedMatches:1,lastMatchId:999n,leaderboardQualified:false,
     orderKey:scopedRatingOrderKey("test_pilot",ids[1]!,150533)};
   test.withReducerTx(internal,ctx=>ctx.db.playerRating.insert(blocker));
   const before=all();
