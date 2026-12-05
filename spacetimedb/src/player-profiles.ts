@@ -1,5 +1,6 @@
 import { SenderError, t, type ReducerCtx } from "spacetimedb/server";
 import spacetimedb from "./schema.ts";
+import { socialContactAllowed } from "./social-access.ts";
 import { ADMISSION_WINDOWS } from "./sim/admission-policy.ts";
 import {
   hasReachedAccountCapacity,
@@ -118,7 +119,7 @@ export const lookupPlayerProfile = spacetimedb.procedure(
         "Profile lookup rate limit reached; try again later",
       );
       const row = tx.db.playerProfile.handle.find(handle);
-      return row ? [{ accountId: row.accountId, handle: row.handle }] : [];
+      return row && socialContactAllowed(tx,account.id,row.accountId) ? [{ accountId: row.accountId, handle: row.handle }] : [];
     });
   },
 );

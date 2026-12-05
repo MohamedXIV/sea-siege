@@ -719,3 +719,6 @@ export {
   retryMatchmaking,
   myMatchmakingTickets,
 } from "./matchmaking.ts";
+
+export { requestFriend, acceptFriend, removeFriend, blockPlayer, unblockPlayer } from "./social-relationships.ts";
+export { mySocialRelationships, mySocialBlocks } from "./social-views.ts";

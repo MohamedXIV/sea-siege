@@ -594,6 +594,22 @@ export const matchOrigin = table(
   { matchId: t.u64().primaryKey(), source: t.string() },
 );
 
+/** One canonical row per unordered account pair; directed requester is
+ * retained after acceptance. Auto-inc generation protects stale actions. */
+export const socialRelationship = table(
+  { name: "social_relationship" },
+  { id: t.u64().primaryKey().autoInc(), pairKey: t.string().unique(),
+    requesterId: t.u64().index("btree"), recipientId: t.u64().index("btree"),
+    state: t.string(), createdAtUs: t.i64(), updatedAtUs: t.i64() },
+);
+/** Independent owner-directed block. A reciprocal block is never overwritten
+ * or exposed to the other account. No incoming-block scan. */
+export const socialBlock = table(
+  { name: "social_block" },
+  { id: t.u64().primaryKey().autoInc(), directionKey: t.string().unique(),
+    ownerId: t.u64().index("btree"), targetId: t.u64(), createdAtUs: t.i64() },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -605,5 +621,6 @@ const spacetimedb = schema({
   playerAccount, playerProfile, playerMatchResult, playerStats,
   matchmakingTicket, matchmakingTicketExpiry, matchmakingRetry,
   recentPlayerResults, recentMatchmakingTickets, matchOrigin,
+  socialRelationship, socialBlock,
 });
 export default spacetimedb;

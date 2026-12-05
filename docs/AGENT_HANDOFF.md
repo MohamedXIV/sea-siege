@@ -37,3 +37,6 @@ Strategic bots/endurance and selected performance fixes; public minimal joinable
 
 ## Morning review remediation (current)
 PR #84 branch feat/matchmaking-tickets only; parent #69/#82/#83 untouched. See morning review comment 7434657403. Candidate closes retry, live assignment deduplication, bounded recent ticket/result reads and fail-closed ranked eligibility with server-owned origin. New tests + real retry smoke added; refresh exact-head CI. No production data migration, deletion, deployment, rating algorithm or merge. Remaining ticket/identity quota retention and explicit projection migration for any existing rows, real 5min expiry and independent runtime validation, account policy and release gates. See updated MATCHMAKING_TICKETS and PLAYER_STATS_AND_MATCH_RESULTS docs.
+
+## Social foundation #75 (2026-12-05)
+Separate sibling branch feat/social-relationships from #84 7b49e4a, not #85. See [SOCIAL_RELATIONSHIPS.md](./SOCIAL_RELATIONSHIPS.md). Private canonical relationships, explicit consent, directional blocks, bilateral profile lookup guard, scoped bounded views and accepted mutation limits. New CI pending. Presence/moderation and real runtime proof remain. #85 exact e44fae2 CI green, positive ranked Standalone pending due to workflow 403 and unavailable ShellWarden; do not mark closed. No merge/deploy.

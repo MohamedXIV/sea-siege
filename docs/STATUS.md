@@ -70,3 +70,6 @@ The feature branch introduces a real Vite/React/Phaser 4 scaffold and SpacetimeD
 ## Merge policy
 
 A GitHub merge of the experimental foundation means **source/history consolidation only**, not completion of the above issues and not production readiness. Keep release and acceptance work open. Avoid GitHub Actions unless genuinely necessary.
+
+## Social foundation #75 (2026-12-05)
+Separate sibling branch feat/social-relationships from #84 7b49e4a, not #85. See [SOCIAL_RELATIONSHIPS.md](./SOCIAL_RELATIONSHIPS.md). Private canonical relationships, explicit consent, directional blocks, bilateral profile lookup guard, scoped bounded views and accepted mutation limits. New CI pending. Presence/moderation and real runtime proof remain. #85 exact e44fae2 CI green, positive ranked Standalone pending due to workflow 403 and unavailable ShellWarden; do not mark closed. No merge/deploy.
