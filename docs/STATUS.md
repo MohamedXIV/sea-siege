@@ -82,3 +82,5 @@ The feature branch introduces a real Vite/React/Phaser 4 scaffold and SpacetimeD
 A GitHub merge of the experimental foundation means **source/history consolidation only**, not completion of the above issues and not production readiness. Keep release and acceptance work open. Avoid GitHub Actions unless genuinely necessary.
 
 Leaderboard candidate correction: 606f96d first CI failed two compound-index DB assertions; replace with explicit scoped/qualified single-column B-tree range, retain tests. Actual Standalone probe pending.
+
+> **2026-12-05 leaderboard verification correction:** code ef1e7b5 / 47513450000 green, 264 unit / 118 DB / 4 endurance, bindings/build/GitGuardian. Shared SDK source in Vitest only resolved Range regression; all original assertions retained. Actual fresh Standalone probe unrun. See LEADERBOARD_CANDIDATE.md. No Ranked/merge/deploy.

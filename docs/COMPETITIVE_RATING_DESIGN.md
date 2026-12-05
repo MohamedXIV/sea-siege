@@ -41,3 +41,5 @@ See [RATING_LEDGER_CANDIDATE.md](RATING_LEDGER_CANDIDATE.md) for private schema 
 See [LEADERBOARD_CANDIDATE.md](LEADERBOARD_CANDIDATE.md) for composite qualification+scope index, keyset pagination and caller-bound own rating helper. No public endpoints or approved policy. Dedicated fresh local init probe authored, unrun.
 
 Leaderboard CI correction: composite prefix returned empty in harness; dedicated single-column scoped/qualified scan key with explicit bounds replaces it (see LEADERBOARD_CANDIDATE.md). No runtime proof yet.
+
+Leaderboard regression resolved in portable datastore harness: verified code ef1e7b5, 47513450000 green (264 unit/118 DB/4 selected endurance). Vitest-only shared locked SDK source graph, original WASM, upstream class-field semantics. Independent string/numeric reproduction passes; real Standalone proof still pending. See LEADERBOARD_CANDIDATE.md for focused probe command and limitations.
