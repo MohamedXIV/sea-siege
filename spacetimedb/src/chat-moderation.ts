@@ -5,6 +5,7 @@ import { ADMISSION_WINDOWS } from "./sim/admission-policy.ts";
 import { consumeAdmissionWindow } from "./match-admission.ts";
 import { socialDirectionKey,validSocialPair } from "./sim/social-policy.ts";
 import { chatAccount,chatMatch } from "./chat-access.ts";
+import { deleteMessage } from "./match-chat.ts";
 type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
 function operator(ctx:Ctx,write:boolean){
   if(ctx.senderAuth.isInternal)throw new SenderError("Moderation access denied");
@@ -85,6 +86,16 @@ export const resolveChatReport=spacetimedb.reducer({reportId:t.u64(),decision:t.
       throw new SenderError("Existing stronger chat sanction");
     const next={accountId:row.targetId,reportId,kind:decision,untilUs:now+duration};
     if(old)ctx.db.chatSanction.accountId.update(next);else ctx.db.chatSanction.insert(next);
+  }
+  // Explicit remove, or a confirmed sanction, takes the offending message
+  // out of all subsequent history reads. The report retains the exact evidence.
+  // If already pruned, no new row can share this auto-inc message ID.
+  if(decision!=="dismiss"){
+    const message=ctx.db.chatMessage.id.find(row.messageId);
+    if(message&&(message.accountId!==row.targetId||message.matchId!==row.matchId||
+        message.body!==row.body||message.handle!==row.handle||message.createdAtUs!==row.messageAtUs))
+      throw Error("Moderation evidence mismatch");
+    if(message)deleteMessage(ctx,message.id);
   }
   ctx.db.chatReport.id.update({...row,state:"resolved",decision,reviewedBy:actor,reviewedAtUs:now});
 });

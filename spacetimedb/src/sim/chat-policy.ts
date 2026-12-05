@@ -27,5 +27,5 @@ export function validReportReason(reason:string):boolean{
   return ["harassment","hate","threat","spam","other"].includes(reason);
 }
 export function sanctionDuration(decision:string):bigint|null{
-  switch(decision){case "dismiss":return 0n;case "mute":return CHAT_RULES.muteUs;case "chat-ban":return CHAT_RULES.banUs;default:return null;}
+  switch(decision){case "dismiss":case "remove":return 0n;case "mute":return CHAT_RULES.muteUs;case "chat-ban":return CHAT_RULES.banUs;default:return null;}
 }

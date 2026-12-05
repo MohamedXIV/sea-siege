@@ -6,7 +6,8 @@ import { ADMISSION_WINDOWS } from "./sim/admission-policy.ts";
 import { consumeAdmissionWindow,requireAdmissionOpen } from "./match-admission.ts";
 import { chatAccount,chatMatch,chatVisible,requireChatEnabled } from "./chat-access.ts";
 type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
-function deleteMessage(ctx:Ctx,id:bigint){
+/** Internal deletion primitive: message and scheduled expiry removed atomically. */
+export function deleteMessage(ctx:Ctx,id:bigint){
   const timer=ctx.db.chatExpiry.messageId.find(id);
   if(timer)ctx.db.chatExpiry.scheduledId.delete(timer.scheduledId);
   ctx.db.chatMessage.id.delete(id);

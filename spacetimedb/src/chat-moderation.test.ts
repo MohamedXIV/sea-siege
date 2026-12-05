@@ -122,3 +122,53 @@ it("global and account report quotas rollback; reports and safety actions remain
   expect(mod.myChatMutes(test.viewContext(players[1]!))).toHaveLength(1);
   expect(()=>send(0,"c")).toThrow("Chat unavailable");
 });
+
+it("explicit moderator removal preserves case evidence, cancels expiry and never applies a send restriction",()=>{
+  const {test,enable,grant,send,history,report,pending,resolve}=setup();enable();grant(2,"reviewer");grant(3,"enforcer");
+  send(0);send(1);const message=history(1)[0]!;
+  report(1,message.messageId);const id=pending(2)[0]!.reportId;
+  expect(history(1)).toHaveLength(2);
+  expect(()=>resolve(2,id,"remove")).toThrow("Moderation access denied");
+  resolve(3,id,"remove");resolve(3,id,"remove");
+  expect(history(0)).toHaveLength(1);expect(history(1)).toHaveLength(1);
+  expect(test.db.chatExpiry.messageId.find(message.messageId)).toBeNull();
+  expect(test.db.chatReport.id.find(id)?.body).toBe(message.body);
+  expect(test.db.chatSanction.count()).toBe(0n);
+  send(0,"next");
+  expect(history(1)).toHaveLength(2);
+});
+it("dismissal retains content; revoked operator role immediately denies review and action",()=>{
+  const {test,internal,players,enable,grant,send,history,report,pending,resolve}=setup();enable();grant(3,"enforcer");
+  send(0);report(1,history(1)[0]!.messageId);
+  const id=pending(3)[0]!.reportId;
+  resolve(3,id,"dismiss");
+  expect(history(1)).toHaveLength(1);
+  expect(test.db.chatSanction.count()).toBe(0n);
+  test.withReducerTx(internal,ctx=>ctx.db.moderationOperator.identity.delete(test.viewContext(players[3]!).sender));
+  expect(()=>pending(3)).toThrow("Moderation access denied");
+  expect(()=>resolve(3,id,"dismiss")).toThrow("Moderation access denied");
+});
+it("terminal match denies new sends but keeps member-only retained history",()=>{
+  const {test,players,matchId,enable,send,history,report}=setup();enable();send(0);
+  const msg=history(1)[0]!;
+  test.withReducerTx(players[0]!,ctx=>mod.cancelLobby(ctx,{matchId}));
+  expect(test.db.match.id.find(matchId)?.phase).toBe("cancelled");
+  expect(()=>send(0,"after")).toThrow("Chat unavailable");
+  expect(history(1)).toHaveLength(1);expect(history(2)).toEqual([]);
+  report(1,msg.messageId);
+  expect(test.db.chatReport.count()).toBe(1n);
+});
+it("corrupted evidence cannot remove content or commit a sanction",()=>{
+  const {test,internal,enable,grant,send,history,report,pending,resolve}=setup();enable();grant(3,"enforcer");
+  send(0);const msg=history(1)[0]!;
+  report(1,msg.messageId);const id=pending(3)[0]!.reportId;
+  test.withReducerTx(internal,ctx=>{
+    const row=ctx.db.chatReport.id.find(id)!;
+    ctx.db.chatReport.id.update({...row,body:"mismatched fixture evidence"});
+  });
+  expect(()=>resolve(3,id,"chat-ban")).toThrow("Moderation evidence mismatch");
+  expect(test.db.chatSanction.count()).toBe(0n);
+  expect(test.db.chatReport.id.find(id)?.state).toBe("pending");
+  expect(history(1)[0]?.body).toBe(msg.body);
+  expect(test.db.chatExpiry.count()).toBe(1n);
+});
