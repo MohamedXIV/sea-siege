@@ -20,10 +20,10 @@ done
 [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || { echo "Use Linux x86_64 / WSL"; exit 2; }
 if [[ -n "$archive" ]]; then archive="$(realpath "$archive")"; test -f "$archive"; fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-test -z "$(git status --porcelain --untracked-files=no)" || { echo "Tracked changes present; use a clean checkout to obtain exact-head evidence"; exit 2; }
+test -z "$(git status --porcelain --untracked-files=all)" || { echo "Worktree changes present; use a clean checkout to obtain exact-head evidence"; exit 2; }
 sha="$(git rev-parse HEAD)"
 version=2.14.0
-for prefix in . spacetimedb; do
+for prefix in . ./spacetimedb; do
   node -e 'const p=process.argv[1],v=process.argv[2];const lock=require(p+"/package-lock.json").packages["node_modules/spacetimedb"].version;const installed=require(p+"/node_modules/spacetimedb/package.json").version;if(lock!==v||installed!==v)throw Error("Expected locked installed SDK "+v+" in "+p)' "$prefix" "$version"
 done
 # Refuse an occupied port before starting a server; never stop someone else's process.
@@ -91,5 +91,5 @@ if [[ "$mode" == all-smoke ]]; then
   done
 fi
 test "$sha" = "$(git rev-parse HEAD)"
-test -z "$(git status --porcelain --untracked-files=no)"
+test -z "$(git status --porcelain --untracked-files=all)"
 echo "Verified isolated runtime mode=$mode HEAD=$sha"
