@@ -16,6 +16,10 @@ import { shipsInSelectionBox } from "./input/selection-box";
 import { selectStructureAt } from "./input/structure-selection";
 import { structureInfluenceRange } from "./buildings/structure-range";
 import { resolveRightClickCommand, type RightClickCommand } from "./input/command-target";
+import { allowHudBuildCancel, resolveWorldShortcut } from "./input/keyboard-shortcuts";
+import { canArmMobileOrder } from "./input/mobile-order-eligibility";
+import { canHandleWorldPointer } from "./input/world-pointer-gate";
+import { gameSettingsStore } from "../settings/settings-store";
 import { shipWakeSegments } from "./vfx/ship-wake";
 import { ECONOMY_RULES } from "../../spacetimedb/src/sim/economy";
 import {
@@ -30,6 +34,11 @@ export const GEMINI_BUILD_MODE_EVENT = "sea-siege:gemini-build-mode";
 export const GEMINI_SELECTION_EVENT = "sea-siege:gemini-selection";
 export const GEMINI_FEEDBACK_EVENT = "sea-siege:gemini-feedback";
 export const GEMINI_BUILD_PREVIEW_EVENT = "sea-siege:gemini-build-preview";
+export const MOBILE_ORDER_MODE_EVENT = "sea-siege:mobile-order-mode";
+export const MOBILE_ORDER_MODE_CHANGED_EVENT = "sea-siege:mobile-order-mode-changed";
+export const MOBILE_ZOOM_EVENT = "sea-siege:mobile-zoom";
+export const HUD_RESET_INTERACTION_EVENT = "sea-siege:hud-reset-interaction";
+const MOBILE_ZOOM_FACTOR = 1.2;
 
 interface VesselArt {
   container: Phaser.GameObjects.Container;
@@ -112,6 +121,7 @@ export class SeaScene extends Phaser.Scene {
   private leftDrag: LeftDrag | null = null;
   private suppressRightUp = false;
   private suppressLeftUp = false;
+  private mobileOrderArmed = false;
   private buildKind: string | null = null;
   private buildPreview!: Phaser.GameObjects.Graphics;
   private cursorCell: { x: number; y: number } | null = null;
@@ -148,7 +158,17 @@ export class SeaScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       if (!this.isWorldPointer(pointer)) return;
-      const button = (pointer.event as MouseEvent).button;
+      // One finger drags the camera; a tap selects or performs one armed order.
+      // Construction still uses the existing cell and box-placement rules.
+      if (pointer.wasTouch && !this.buildKind) {
+        this.drag = {
+          x: pointer.x, y: pointer.y,
+          scrollX: this.cameras.main.scrollX,
+          scrollY: this.cameras.main.scrollY, moved: false,
+        };
+        return;
+      }
+      const button = pointer.wasTouch ? 0 : (pointer.event as MouseEvent).button;
       if (button === 2 && this.buildKind) {
         this.suppressRightUp = true;
         this.cancelBuilding();
@@ -220,13 +240,28 @@ export class SeaScene extends Phaser.Scene {
       );
     });
     this.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
-      const button = (pointer.event as MouseEvent).button;
+      const button = pointer.wasTouch ? 0 : (pointer.event as MouseEvent).button;
       const isWorld = this.isWorldPointer(pointer);
       const pan = this.drag;
       const left = this.leftDrag;
       this.drag = null;
       this.leftDrag = null;
       this.selectionGraphics.clear();
+      if (pointer.wasTouch) {
+        if (this.suppressLeftUp) { this.suppressLeftUp = false; return; }
+        if (!isWorld) return;
+        if (this.buildKind) {
+          if (!left) return;
+          if (left.moved) this.finishBoxBuild(left);
+          else this.pointerCommand(pointer, 0);
+          return;
+        }
+        if (!pan || pan.moved) return;
+        const order = this.mobileOrderArmed;
+        if (order) this.setMobileOrderArmed(false);
+        this.pointerCommand(pointer, order ? 2 : 0);
+        return;
+      }
       if (button === 2 && this.suppressRightUp) {
         this.suppressRightUp = false;
         return;
@@ -259,8 +294,10 @@ export class SeaScene extends Phaser.Scene {
     window.addEventListener(FOCUS_HOME_EVENT, this.focusHome);
     window.addEventListener(FOCUS_MAP_CELL_EVENT, this.focusMapCell);
     window.addEventListener(GEMINI_BUILD_MODE_EVENT, this.onBuildMode);
-    this.input.keyboard?.on("keydown-E", this.focusEnemy);
-    this.input.keyboard?.on("keydown-H", this.focusHome);
+    window.addEventListener(MOBILE_ORDER_MODE_EVENT, this.onMobileOrderMode);
+    window.addEventListener(MOBILE_ZOOM_EVENT, this.onMobileZoom);
+    window.addEventListener(HUD_RESET_INTERACTION_EVENT, this.resetHudInteraction);
+    window.addEventListener("keydown", this.onNavigationHotkey);
     window.addEventListener("keydown", this.onEscape);
     window.addEventListener("contextmenu", this.onContextMenu, { capture: true });
     this.scale.on(Phaser.Scale.Events.RESIZE, this.redrawOcean, this);
@@ -278,9 +315,11 @@ export class SeaScene extends Phaser.Scene {
     window.removeEventListener(FOCUS_HOME_EVENT, this.focusHome);
     window.removeEventListener(FOCUS_MAP_CELL_EVENT, this.focusMapCell);
     window.removeEventListener(GEMINI_BUILD_MODE_EVENT, this.onBuildMode);
-    this.input.keyboard?.off("keydown-E", this.focusEnemy);
-    this.input.keyboard?.off("keydown-H", this.focusHome);
+    window.removeEventListener(MOBILE_ORDER_MODE_EVENT, this.onMobileOrderMode);
+    window.removeEventListener(MOBILE_ZOOM_EVENT, this.onMobileZoom);
+    window.removeEventListener(HUD_RESET_INTERACTION_EVENT, this.resetHudInteraction);
     this.scale.off(Phaser.Scale.Events.RESIZE, this.redrawOcean, this);
+    window.removeEventListener("keydown", this.onNavigationHotkey);
     window.removeEventListener("keydown", this.onEscape);
     window.removeEventListener("contextmenu", this.onContextMenu, { capture: true });
     this.clearEntities();
@@ -313,6 +352,7 @@ export class SeaScene extends Phaser.Scene {
     this.selectEntity(null);
     this.cursorCell = null;
     this.buildKind = null;
+    if (this.mobileOrderArmed) this.setMobileOrderArmed(false);
     this.buildPreview?.clear();
   }
 
@@ -343,6 +383,7 @@ export class SeaScene extends Phaser.Scene {
   private onBuildMode = (event: Event): void => {
     const kind = (event as CustomEvent<{ kind: string | null }>).detail?.kind ?? null;
     this.buildKind = kind;
+    if (kind && this.mobileOrderArmed) this.setMobileOrderArmed(false);
     this.leftDrag = null;
     this.cursorCell = null;
     this.selectionGraphics.clear();
@@ -358,21 +399,58 @@ export class SeaScene extends Phaser.Scene {
     }));
   };
 
+  /** Menu and text fields own their keys; the world never steals typing. */
+  private canUseWorldHotkey(event: KeyboardEvent): boolean {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (!document.querySelector('[data-game-hud="true"]')) return false;
+    const target = event.target;
+    if (target instanceof Element && target.closest(
+      '[data-game-ui="true"], input, textarea, select, [contenteditable="true"]'
+    )) return false;
+    return true;
+  }
+
+  private onNavigationHotkey = (event: KeyboardEvent): void => {
+    const action = resolveWorldShortcut(event, gameSettingsStore.getSnapshot(), this.canUseWorldHotkey(event));
+    if (action === "focusHome") this.focusHome();
+    else if (action === "focusEnemy") this.focusEnemy();
+    else return; // Cancel is owned by onEscape, so it never dispatches twice.
+    event.preventDefault();
+  };
+
   private onEscape = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape") return;
+    if (!document.querySelector('[data-game-hud="true"]')) return;
+    const target = event.target;
+    const inModalOrText = target instanceof Element && !!target.closest(
+      '[role="dialog"], [aria-modal="true"], input, textarea, select, [contenteditable="true"]'
+    );
+    if (inModalOrText) return;
+    // Preserve Escape cancellation while a construction toolbar button is focused.
+    const hudBuildCancel = allowHudBuildCancel(event, this.buildKind !== null,
+      target instanceof Element && !!target.closest('[data-game-hud="true"]'));
+    const action = resolveWorldShortcut(event, gameSettingsStore.getSnapshot(),
+      this.canUseWorldHotkey(event) || hudBuildCancel);
+    if (action !== "cancelWorldAction") return;
     if (this.buildKind) {
       event.preventDefault();
       this.cancelBuilding();
     } else {
+      event.preventDefault();
       this.selectShips([]);
     }
   };
 
   private onContextMenu = (event: MouseEvent): void => {
-    if (this.buildKind) {
+    if (this.buildKind && this.isWorldCanvasEvent(event)) {
       event.preventDefault();
       this.cancelBuilding();
     }
+  };
+
+  private resetHudInteraction = (): void => {
+    this.selectShips([]);
+    if (this.mobileOrderArmed) this.setMobileOrderArmed(false);
+    if (this.buildKind) this.cancelBuilding();
   };
 
   private buildRequest(kind: string, gridX: number, gridY: number): BuildRequest | null {
@@ -507,6 +585,9 @@ export class SeaScene extends Phaser.Scene {
     this.buildingSelectionGraphics?.clear();
     this.selectedShipIds = new Set(ids);
     this.selectedShipId = ids[0] ?? null;
+    if (this.mobileOrderArmed && !canArmMobileOrder(ids, spacetimeClient.getState(), !!this.buildKind)) {
+      this.setMobileOrderArmed(false);
+    }
     window.dispatchEvent(new CustomEvent(GEMINI_SELECTION_EVENT, {
       detail: ids.length
         ? { type: "ship", id: ids[0], shipIds: [...ids] }
@@ -522,6 +603,7 @@ export class SeaScene extends Phaser.Scene {
       this.selectedShipId = null;
       this.selectedBuildingId = id;
       this.drawBuildingHighlight();
+      if (this.mobileOrderArmed) this.setMobileOrderArmed(false);
       window.dispatchEvent(new CustomEvent(GEMINI_SELECTION_EVENT, {
         detail: { type: "structure", id },
       }));
@@ -529,6 +611,29 @@ export class SeaScene extends Phaser.Scene {
       this.selectShips([]);
     }
   }
+
+  private setMobileOrderArmed(armed: boolean): void {
+    this.mobileOrderArmed = armed && canArmMobileOrder(
+      [...this.selectedShipIds], spacetimeClient.getState(), !!this.buildKind,
+    );
+    window.dispatchEvent(new CustomEvent(MOBILE_ORDER_MODE_CHANGED_EVENT, {
+      detail: { armed: this.mobileOrderArmed },
+    }));
+  }
+
+  private onMobileOrderMode = (event: Event): void => {
+    const armed = (event as CustomEvent<{ armed?: boolean }>).detail?.armed === true;
+    this.setMobileOrderArmed(armed);
+  };
+
+  private onMobileZoom = (event: Event): void => {
+    const direction = (event as CustomEvent<{ direction?: "in" | "out" }>).detail?.direction;
+    if (direction !== "in" && direction !== "out") return;
+    this.cameras.main.setZoom(Phaser.Math.Clamp(
+      this.cameras.main.zoom * (direction === "in" ? MOBILE_ZOOM_FACTOR : 1 / MOBILE_ZOOM_FACTOR),
+      0.45, 2.4,
+    ));
+  };
 
   private reportOrderError(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
@@ -542,12 +647,21 @@ export class SeaScene extends Phaser.Scene {
    * the actual game canvas is a valid world command.
    */
   private isWorldPointer(pointer: Phaser.Input.Pointer): boolean {
-    const event = pointer.event as MouseEvent | undefined;
-    if (!event || event.target !== this.game.canvas) return false;
-    return document.elementFromPoint(event.clientX, event.clientY) === this.game.canvas;
+    const event = pointer.event as MouseEvent | TouchEvent | undefined;
+    return !!event && this.isWorldCanvasEvent(event);
   }
 
-  private pointerCommand(pointer: Phaser.Input.Pointer): void {
+  private isWorldCanvasEvent(event: MouseEvent | TouchEvent): boolean {
+    // TouchEvent stores viewport coordinates on changedTouches, not the event.
+    const point = "changedTouches" in event ? event.changedTouches[0] : event;
+    return canHandleWorldPointer(
+      !!document.querySelector('[data-game-hud="true"]'),
+      event.target === this.game.canvas,
+      !!point && document.elementFromPoint(point.clientX, point.clientY) === this.game.canvas,
+    );
+  }
+
+  private pointerCommand(pointer: Phaser.Input.Pointer, buttonOverride?: number): void {
     if (!this.isWorldPointer(pointer)) return;
     const state = spacetimeClient.getState();
     if (state.activeMatch?.phase !== "active") return;
@@ -555,7 +669,7 @@ export class SeaScene extends Phaser.Scene {
     const x = world.x / TILE, y = world.y / TILE;
     // Use the native released mouse button. Phaser's "leftButtonReleased"
     // reflects aggregate button state and can misinterpret pointer-up input.
-    const button = (pointer.event as MouseEvent).button;
+    const button = buttonOverride ?? (pointer.event as MouseEvent).button;
     if (this.buildKind) {
       if (button !== 0) return;
       const gridX = Math.floor(x), gridY = Math.floor(y);
@@ -651,9 +765,16 @@ export class SeaScene extends Phaser.Scene {
         );
       })).then(results => {
         const failures = results.filter(r => r.status === "rejected");
-        if (failures.length) this.reportOrderError(
-          `${failures.length} of ${ids.length} move orders were rejected`
-        );
+        if (failures.length) {
+          this.reportOrderError(`${failures.length} of ${ids.length} move orders were rejected`);
+        } else {
+          window.dispatchEvent(new CustomEvent(GEMINI_FEEDBACK_EVENT, {
+            detail: {
+              message: `Move ${ids.length === 1 ? "order" : "orders"} submitted for ${ids.length} ${ids.length === 1 ? "ship" : "ships"}`,
+              success: true,
+            },
+          }));
+        }
       });
     }
   }
@@ -711,6 +832,9 @@ export class SeaScene extends Phaser.Scene {
   private sync(): void {
     if (!this.add || !this.sys) return;
     const state = spacetimeClient.getState();
+    if (this.mobileOrderArmed && !canArmMobileOrder([...this.selectedShipIds], state, !!this.buildKind)) {
+      this.setMobileOrderArmed(false);
+    }
     const matchId = state.activeMatch?.id ?? null;
     if (matchId !== this.currentMatch) {
       this.currentMatch = matchId;

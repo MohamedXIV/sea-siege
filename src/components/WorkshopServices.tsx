@@ -92,7 +92,7 @@ export function WorkshopServices({
         <div className="max-h-40 space-y-1 overflow-y-auto">
           {serviceTargets.map(target => (
             <div key={`${target.type}-${target.id}`}
-              className="flex flex-wrap items-center justify-between gap-1 rounded border border-slate-700 bg-slate-900/50 px-2 py-1.5">
+              className="sea-service-row">
               <div>
                 <div className="font-medium">{target.name} · {target.type}</div>
                 <div className="text-slate-400">
