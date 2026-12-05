@@ -17,3 +17,15 @@ Use a disposable local DB, locked SpacetimeDB 2.14.0 CLI/server, clean integrati
 
 ## First journey finding
 Initial CI typecheck identified a harness-only misuse of the relational myMatches query builder; fixed in 29d9c00 by reading canonical match IDs in the isolated test (no gameplay mutation). CI 47537792975 then reached real movement, harvesting, fleet production, actual weapon fire, finish, placements and stats, but failed terminal combat-schedule drain. A domination finish can retain the current combat timer because the pre-impact cannon snapshot is nonempty. Now stop and delete the current timer immediately when the same reducer closes the match; do not run the active-work retention branch. The full journey assertion remains unchanged. Exact new CI pending.
+
+## Real SDK journey runner (prepared, not executed)
+
+From a clean Linux x86_64/WSL checkout with Node 22:
+
+```bash
+npm ci
+npm ci --prefix spacetimedb
+bash scripts/run-isolated-runtime.sh --playable-only
+```
+
+Use `--archive /path/to/verified.tar.gz` to reuse the locked 2.14.0 archive and save bandwidth. The runner refuses an occupied localhost port 33017, starts a fresh isolated server under temporary HOME/data, publishes only `sea-siege-playable-alpha-ci`, and drives the production SpacetimeClient over real WebSockets. No accelerated time or production fixture. It waits for actual match completion and launches rematch; report retains milestone timings or failing stage. Marker REAL_PLAYABLE_ALPHA_JOURNEY required to pass. This test is opt-in, not part of Gameplay CI, and still cannot replace human browser input/rendering/audio/feel acceptance. Do not claim it passes until executed.
