@@ -17,7 +17,9 @@ describe("HUD glanceable overview", () => {
     const html = renderToStaticMarkup(createElement(HudOverview, { summary }));
     expect(html).toContain("Iron Scrap");
     expect(html).toContain("2,400");
-    expect(html).toContain("Alloy");
+    expect(html).toContain("Pre-Collapse Alloys");
+    expect(html).toContain(">Alloys</span>");
+    expect(html).toContain(">Isotopes</span>");
     expect(html).toContain("Fleet");
     expect(html).toContain("Structures");
     expect(html).toContain("Enemy assets");

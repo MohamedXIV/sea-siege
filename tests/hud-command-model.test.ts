@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {constructionCatalog,paneAfterSelection} from "../src/components/hud/command-model";
+import {constructionCatalog,paneAfterSelection,placementCountLabel} from "../src/components/hud/command-model";
 import {CONSTRUCTION_RULES} from "../spacetimedb/src/sim/construction";
 describe("live command catalog",()=>{
   it("includes the real buildable structures once and excludes the command core",()=>{
@@ -13,16 +13,22 @@ describe("live command catalog",()=>{
   });
 });
 describe("contextual panel transitions",()=>{
-  it("opens a new desktop selection without reopening a manually closed stable selection",()=>{
-    expect(paneAfterSelection(null,null,"ship:3",false)).toBe("selection");
-    expect(paneAfterSelection(null,"ship:3","ship:3",false)).toBeNull();
+  it("never auto-opens a sheet on selection",()=>{
+    expect(paneAfterSelection(null,null,"ship:3")).toBeNull();
+    expect(paneAfterSelection(null,"ship:3","ship:4")).toBeNull();
   });
-  it("does not interrupt build or cover the compact field on a new selection",()=>{
-    expect(paneAfterSelection("build",null,"ship:3",false)).toBe("build");
-    expect(paneAfterSelection(null,null,"ship:3",true)).toBeNull();
+  it("keeps an explicitly open inspector for the same selection only",()=>{
+    expect(paneAfterSelection("selection","ship:3","ship:3")).toBe("selection");
+    expect(paneAfterSelection("selection","ship:3","ship:4")).toBeNull();
+    expect(paneAfterSelection("selection","ship:3",null)).toBeNull();
   });
-  it("closes unavailable selection while leaving construction access alone",()=>{
-    expect(paneAfterSelection("selection","ship:3",null,false)).toBeNull();
-    expect(paneAfterSelection("build","ship:3",null,true)).toBe("build");
+  it("does not interrupt construction or reopen a closed inspector",()=>{
+    expect(paneAfterSelection("build",null,"ship:3")).toBe("build");
+    expect(paneAfterSelection(null,"ship:3","ship:3")).toBeNull();
+    expect(paneAfterSelection("build","ship:3",null)).toBe("build");
+  });
+  it("uses singular and plural placement copy",()=>{
+    expect(placementCountLabel(1)).toBe("1 valid structure");
+    expect(placementCountLabel(2)).toBe("2 valid structures");
   });
 });

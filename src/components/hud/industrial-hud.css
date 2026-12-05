@@ -315,3 +315,8 @@
 .sea-industrial.sea-settings-console[data-high-contrast=true]::before{display:none}
 @media(max-height:520px){.sea-command-icon{width:22px;height:22px}.sea-command-icon svg{width:17px;height:17px}}
 @media(forced-colors:active){.sea-command-icon{border:1px solid ButtonText;background:none;box-shadow:none}.sea-material-chip{border:1px solid ButtonText}}
+
+/* Alpha QA: selection never auto-expands the sheet. Keep explicit inspector
+ * narrower than the catalog, scrolling within rather than obscuring play. */
+.sea-industrial .sea-selection-sheet{width:min(460px,100%);align-self:flex-start;max-height:min(34svh,300px)}
+@media(max-height:520px) and (max-width:1200px){.sea-industrial .sea-selection-sheet{max-height:min(40svh,200px)}}

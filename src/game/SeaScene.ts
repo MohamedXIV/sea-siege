@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import {cameraFocusStore} from "./camera-focus-store";
 import { spacetimeClient, type SpacetimeClientState } from "../network/spacetime-client";
 import { SnapshotBuffer, shouldRecordMotionSample, type MotionSnapshot } from "./motion/SnapshotBuffer";
 import {
@@ -309,6 +310,7 @@ export class SeaScene extends Phaser.Scene {
   }
 
   private cleanup(): void {
+    cameraFocusStore.publish(null);
     this.unsubscribeClient?.();
     this.unsubscribeClient = null;
     window.removeEventListener(FOCUS_ENEMY_EVENT, this.focusEnemy);
@@ -838,6 +840,7 @@ export class SeaScene extends Phaser.Scene {
     const matchId = state.activeMatch?.id ?? null;
     if (matchId !== this.currentMatch) {
       this.currentMatch = matchId;
+      cameraFocusStore.publish(null);
       this.centeredMatchId = null;
       this.worldRevision = "";
       this.validatedTerrain = null;
@@ -1336,6 +1339,10 @@ export class SeaScene extends Phaser.Scene {
     this.waveAccum += delta;
     this.depositAccum += delta;
     const camera = this.cameras.main;
+    // Default centered camera origin: scroll plus half viewport is the
+    // world center even when zoom changes, without a stale matrix.
+    if(this.currentMatch!==null&&this.centeredMatchId===this.currentMatch)
+      cameraFocusStore.publish({matchId:this.currentMatch,x:(camera.scrollX+camera.width/2)/TILE,y:(camera.scrollY+camera.height/2)/TILE});
     // Don't let quick camera drags or zoom expose an unpainted world edge.
     // Waves still animate at their low-cost cadence while the camera is idle.
     if (this.waveAccum >= 110 ||

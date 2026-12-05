@@ -1,4 +1,5 @@
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
+import {cameraFocusStore,focusForMatch} from "@/game/camera-focus-store";
 import { FOCUS_MAP_CELL_EVENT } from "@/game/SeaScene";
 import { geminiFactionColor } from "@/game/art/GeminiPixelArt";
 import type { SpacetimeClientState } from "@/network/spacetime-client";
@@ -11,20 +12,21 @@ interface TacticalOverviewProps { state: SpacetimeClientState }
 export function TacticalOverview({ state }: TacticalOverviewProps) {
   const match = state.activeMatch;
   const cells = state.worldChunks[0]?.mapCells ?? cellsForSlots(match?.maxSlots ?? 2);
-  const [focusCell, setFocusCell] = useState({ x: cells / 2, y: cells / 2 });
+  const camera = useSyncExternalStore(cameraFocusStore.subscribe,cameraFocusStore.getSnapshot,()=>null);
+  const home=state.myStructures.find(st=>st.matchId===match?.id&&st.kind==="command_core");
+  const focusCell=focusForMatch(camera,match?.id,cells,home);
   if (!match) return null;
   const panTo = (x: number, y: number) => {
     const target = {
       x: Math.max(0, Math.min(cells, x)),
       y: Math.max(0, Math.min(cells, y)),
     };
-    setFocusCell(target);
     window.dispatchEvent(new CustomEvent(FOCUS_MAP_CELL_EVENT, { detail: target }));
   };
   const panWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = Math.max(1, Math.round(cells / 12)) * (event.shiftKey ? 3 : 1);
-    let x = focusCell.x;
-    let y = focusCell.y;
+    let x = focusCell?.x??cells/2;
+    let y = focusCell?.y??cells/2;
     switch (event.key) {
       case "ArrowLeft": x -= step; break;
       case "ArrowRight": x += step; break;
@@ -48,7 +50,7 @@ export function TacticalOverview({ state }: TacticalOverviewProps) {
     // Keyboard / assistive-technology clicks lack pointer coordinates; use
     // the last navigated focus point instead of accidentally jumping to (0,0).
     if (event.detail === 0) {
-      panTo(focusCell.x, focusCell.y);
+      panTo(focusCell?.x??cells/2, focusCell?.y??cells/2);
       return;
     }
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -108,8 +110,8 @@ export function TacticalOverview({ state }: TacticalOverviewProps) {
                 fill={geminiFactionColor(ship.ownerSlot)} />
             </g>
           ))}
-          <circle cx={focusCell.x} cy={focusCell.y} r="2.4"
-            fill="none" stroke="#e2e8f0" strokeWidth="0.65" />
+          {focusCell&&<circle data-camera-focus="true" cx={focusCell.x} cy={focusCell.y} r="2.4"
+            fill="none" stroke="#e2e8f0" strokeWidth="0.65" />}
         </svg>
       </button>
       <div id="minimap-keyboard-guide" className="sea-map-guide mt-1 text-[10px] text-slate-300">

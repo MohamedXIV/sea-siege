@@ -13,9 +13,12 @@ export function constructionCatalog(category:BuildCategory) {
   return BUILD_KINDS.filter(entry=>category==="all"||entry.category===category)
     .map(entry=>({...entry,label:buildingInfo(entry.kind).name,role:buildingInfo(entry.kind).role,cost:CONSTRUCTION_RULES.definitions[entry.kind].cost}));
 }
-/** Never reopen a closed inspector for an HP tick or interrupt the build catalog. */
-export function paneAfterSelection(current:CommandPane,previous:string|null,next:string|null,compact:boolean):CommandPane {
-  if(!next)return current==="selection"?null:current;
-  if(previous!==next&&!compact&&current!=="build")return "selection";
+/** Selecting updates the rail, never opens an obstructive sheet.
+ * An explicitly opened inspector remains open only for the same selection. */
+export function paneAfterSelection(current:CommandPane,previous:string|null,next:string|null):CommandPane {
+  if(current==="selection"&&(!next||previous!==next))return null;
   return current;
+}
+export function placementCountLabel(count:number):string{
+  return count+" valid "+(count===1?"structure":"structures");
 }

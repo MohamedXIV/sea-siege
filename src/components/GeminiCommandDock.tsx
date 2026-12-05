@@ -10,7 +10,7 @@ import { buildingInfo } from "@/game/buildings/building-info";
 import { EntityArt } from "@/ui-playground/PixelArt";
 import { reportLiveUiOutcome } from "@/components/hud/live-ui-sound";
 import { spacetimeClient, type SpacetimeClientState } from "@/network/spacetime-client";
-import { BUILD_CATEGORIES, constructionCatalog, paneAfterSelection, type BuildCategory, type BuildKind, type CommandPane } from "@/components/hud/command-model";
+import { BUILD_CATEGORIES, constructionCatalog, paneAfterSelection, placementCountLabel, type BuildCategory, type BuildKind, type CommandPane } from "@/components/hud/command-model";
 import { ECONOMY_RULES } from "../../spacetimedb/src/sim/economy";
 import { RESOURCE_TYPES, type ResourceKind } from "../../spacetimedb/src/sim/materials";
 import { ShipRefitPanel } from "@/components/ShipRefitPanel";
@@ -32,10 +32,8 @@ export function GeminiCommandDock({ state, selected, selectionLabel, canOrder, o
   useEffect(() => {
     const previous=previousSelection.current;
     previousSelection.current=selectionKey;
-    // Selection never steals the battlefield on touch or short windows.
-    // Desktop opens its inspector on a new selection; closing it stays closed.
-    const compact=window.matchMedia("(any-pointer:coarse), (max-height:520px)").matches;
-    setPane(current=>paneAfterSelection(current,previous,selectionKey,compact));
+    // Selection is non-modal on every device. Production/Inspect is explicit.
+    setPane(current=>paneAfterSelection(current,previous,selectionKey));
   }, [selectionKey]);
   const [pending, setPending] = useState(false);
   const pendingRef=useRef(false);
@@ -149,7 +147,7 @@ export function GeminiCommandDock({ state, selected, selectionLabel, canOrder, o
     <div className="sea-live-command-system" onKeyDown={event=>{if(event.key!=="Escape"||!pane||buildKind)return;event.preventDefault();event.stopPropagation();setPane(null);(pane==="build"?buildOpener:selectionOpener).current?.focus()}}>
       {accepted&&!error&&<div role="status" className="sea-local-command-accepted">Command accepted</div>}
       {error&&<div role="alert" className="sea-local-command-error pointer-events-auto">{error}<Button type="button" size="sm" variant="outline" aria-label="Dismiss command error" onClick={()=>setError(null)}><X size={15}/></Button></div>}
-      {buildKind&&<div className="sea-hud-panel sea-placement-banner pointer-events-auto" role="status"><div><strong>Place {buildingInfo(buildKind).name}</strong><small>{preview?.reason??(preview?`${preview.count} valid structures`:"Choose a legal tile or drag to place a group.")}</small></div><Button type="button" variant="outline" size="sm" data-ui-sfx="cancel" onClick={()=>{beginBuild(null);buildOpener.current?.focus()}}><X aria-hidden="true"/> Cancel</Button></div>}
+      {buildKind&&<div className="sea-hud-panel sea-placement-banner pointer-events-auto" role="status"><div><strong>Place {buildingInfo(buildKind).name}</strong><small>{preview?.reason??(preview?placementCountLabel(preview.count):"Choose a legal tile or drag to place a group.")}</small></div><Button type="button" variant="outline" size="sm" data-ui-sfx="cancel" onClick={()=>{beginBuild(null);buildOpener.current?.focus()}}><X aria-hidden="true"/> Cancel</Button></div>}
       <div className="sea-live-sheets">
       <section id="sea-build-sheet" hidden={pane !== "build" || !ready} className="sea-hud-panel sea-live-sheet sea-battle-sheet pointer-events-auto" aria-label="Construction catalog">
         <div className="sea-sheet-heading">
@@ -178,7 +176,7 @@ export function GeminiCommandDock({ state, selected, selectionLabel, canOrder, o
         <p className="sea-battle-note">Choose a structure, then place it on connected legal tiles. Esc or Cancel exits placement.</p>
       </section>
 
-      <section id="sea-selection-sheet" hidden={pane !== "selection" || !selectionKey} className="sea-hud-panel sea-live-sheet sea-battle-sheet pointer-events-auto" aria-label="Selected entity commands">
+      <section id="sea-selection-sheet" hidden={pane !== "selection" || !selectionKey} className="sea-hud-panel sea-live-sheet sea-battle-sheet sea-selection-sheet pointer-events-auto" aria-label="Selected entity commands">
         <div className="sea-sheet-heading sea-printed-label">
           <span className="flex items-center gap-1"><Crosshair className="size-3.5" aria-hidden="true"/> {selectedBuilding?.kind === "shipyard" ? "SHIPYARD PRODUCTION" : selectedBuilding ? "STRUCTURE" : "FLEET COMMAND"}</span>
           <Button size="sm" variant="outline" data-ui-sfx="close" onClick={() => { setPane(null); selectionOpener.current?.focus(); }} aria-label="Close selection panel"><X aria-hidden="true"/></Button>
@@ -245,7 +243,7 @@ export function GeminiCommandDock({ state, selected, selectionLabel, canOrder, o
       </section>
       </div>
       <div className="sea-hud-panel sea-command-rail pointer-events-auto">
-        <div className="sea-command-selection" data-hud-selection="true" role="status"><Layers aria-hidden="true"/><span><strong>{selectionLabel}</strong><small>{orderArmed?"Tap a destination or enemy":buildKind?"Placement active":selectionKey?"Inspect or issue orders":"Choose a unit or build"}</small></span></div>
+        <div className="sea-command-selection" data-hud-selection="true" role="status"><Layers aria-hidden="true"/><span><strong>{selectionLabel}</strong><small>{orderArmed?"Tap a destination or enemy":buildKind?"Placement active":selectionKey?"Open Production / Inspect for actions":"Choose a unit or build"}</small></span></div>
         <div className="sea-command-buttons" role="group" aria-label="Fleet and construction commands">
           <Button ref={buildOpener} type="button" variant="outline" data-command="build" data-ui-sfx={pane==="build"?"close":"open"} aria-expanded={pane==="build"&&ready} aria-pressed={pane==="build"&&ready} aria-controls="sea-build-sheet" disabled={!ready} onClick={()=>{if(buildKind)beginBuild(null);if(orderArmed)onOrder();setPane(old=>old==="build"?null:"build")}}><span className="sea-command-icon"><Hammer aria-hidden="true"/></span><span>Build</span></Button>
           <Button ref={selectionOpener} type="button" variant="outline" data-ui-sfx={pane==="selection"?"close":"open"} aria-expanded={pane==="selection"&&!!selectionKey} aria-pressed={pane==="selection"&&!!selectionKey} aria-controls="sea-selection-sheet" disabled={!selectionKey} onClick={()=>{if(buildKind)beginBuild(null);setPane(old=>old==="selection"?null:"selection")}}><span className="sea-command-icon"><Crosshair aria-hidden="true"/></span><span>{selectedBuilding?.kind==="shipyard"?"Production":"Inspect"}</span></Button>
