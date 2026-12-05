@@ -134,3 +134,28 @@ it("solo queue conflict and allocation rollback preserve party consent and no pa
   expect(roster(0).every(r=>r.ready)).toBe(true);
   launch(0,id,rev);expect(test.db.match.count()).toBe(1n);
 });
+
+it("canonical invitations survive inbox dismissal and friendship revocation hides them",()=>{
+  const {test,players,enable,friend,create,invite,accept,roster,inbox}=setup();enable();friend(0,1);create(0);
+  const id=roster(0)[0]!.partyId;invite(0,1,id);
+  const notice=inbox(1).find(n=>n.kind==="party-invite")!;
+  test.withReducerTx(players[1]!,ctx=>mod.dismissNotification(ctx,{notificationId:notice.notificationId}));
+  const pending=()=>mod.myPartyInvites(test.viewContext(players[1]!));
+  expect(pending()).toHaveLength(1);
+  expect(mod.myPartyInvites(test.viewContext(players[2]!))).toEqual([]);
+  const rel=mod.mySocialRelationships(test.viewContext(players[1]!))[0]!;
+  test.withReducerTx(players[1]!,ctx=>mod.removeFriend(ctx,{relationshipId:rel.relationshipId}));
+  expect(pending()).toEqual([]);expect(()=>accept(1,notice.sourceId)).toThrow("Party unavailable");
+});
+it("completed allocation advances consent generation; stale rematch request is rejected",()=>{
+  const {test,players,enable,friend,create,join,roster,ready,launch}=setup();enable();friend(0,1);create(0);
+  const id=roster(0)[0]!.partyId;join(0,1,id);const rev=roster(0)[0]!.revision;
+  ready(0,id,rev);ready(1,id,rev);launch(0,id,rev);
+  const first=roster(0)[0]!.lastMatchId,next=roster(0)[0]!.revision;
+  expect(next).toBe(rev+1);
+  test.withReducerTx(players[0]!,ctx=>mod.cancelLobby(ctx,{matchId:first}));
+  expect(()=>ready(0,id,rev)).toThrow("Party unavailable");
+  ready(0,id,next);ready(1,id,next);
+  expect(()=>launch(0,id,rev)).toThrow("Party unavailable");
+  launch(0,id,next);expect(roster(0)[0]!.lastMatchId).not.toBe(first);
+});

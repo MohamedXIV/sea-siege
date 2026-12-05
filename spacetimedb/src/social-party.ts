@@ -60,10 +60,12 @@ export const invitePartyFriend=spacetimedb.reducer({partyId:t.u64(),targetId:t.u
   for(const i of pending)if(i.expiresAtUs<=now)deletePartyInvite(ctx,i.id);
   if(pending.filter(i=>i.expiresAtUs>now).length>=rules.maxInvitesPerParty)throw unavailable();
   let seen=0,active=0;
+  const expired:bigint[]=[];
   for(const i of ctx.db.partyInvite.recipientId.filter(targetId)){
     if(++seen>rules.maxInvitesPerRecipient)throw Error("Invite recipient bound violated");
-    if(i.expiresAtUs<=now)deletePartyInvite(ctx,i.id);else active++;
+    if(i.expiresAtUs<=now)expired.push(i.id);else active++;
   }
+  for(const id of expired)deletePartyInvite(ctx,id);
   if(active>=rules.maxInvitesPerRecipient)throw unavailable();
   consumeAdmissionWindow(ctx,"global:party_invite",ADMISSION_WINDOWS.hourUs,rules.globalInvitesPerHour,"Party invite rate limit reached");
   consumeAdmissionWindow(ctx,"account:party_invite:"+actor,ADMISSION_WINDOWS.hourUs,rules.maxInvitesPerHour,"Party invite rate limit reached");

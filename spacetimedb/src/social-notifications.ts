@@ -2,6 +2,7 @@ import { t,SenderError,type ReducerCtx } from "spacetimedb/server";
 import spacetimedb from "./schema.ts";
 import { NOTIFICATION_RULES as rules,PARTY_RULES } from "./sim/party-policy.ts";
 import { socialContactAllowed } from "./social-access.ts";
+import { socialPairKey } from "./sim/social-policy.ts";
 type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
 type NoticeKind="friend-request"|"friend-accepted"|"party-invite";
 /** Server-internal, synchronous best-effort bounded inbox. Source rows are
@@ -54,7 +55,8 @@ export const mySocialNotifications=spacetimedb.view({name:"my_social_notificatio
       const invite=ctx.db.partyInvite.id.find(row.sourceId);
       const party=invite&&ctx.db.socialParty.id.find(invite.partyId);
       if(!invite||invite.recipientId!==account.id||invite.inviterId!==row.actorId||!party||
-         party.revision!==invite.revision||party.leaderId!==invite.inviterId||ctx.db.partyMember.accountId.find(account.id))continue;
+         party.revision!==invite.revision||party.leaderId!==invite.inviterId||ctx.db.partyMember.accountId.find(account.id)||
+         ctx.db.socialRelationship.pairKey.find(socialPairKey(account.id,invite.inviterId))?.state!=="friend")continue;
       let allowed=true,n=0;
       for(const m of ctx.db.partyMember.partyId.filter(party.id)){
         if(++n>PARTY_RULES.maxMembers)throw Error("Party bound violated");

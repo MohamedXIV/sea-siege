@@ -731,5 +731,5 @@ export { muteChatPlayer,unmuteChatPlayer,myChatMutes,reportChatMessage,listPendi
 
 export { mySocialNotifications, markNotificationRead, dismissNotification } from "./social-notifications.ts";
 export { createSocialParty, invitePartyFriend, acceptPartyInvite, declinePartyInvite, leaveSocialParty, kickPartyMember, disbandSocialParty, setPartyReady, expireSocialParty, expirePartyInvite } from "./social-party.ts";
-export { mySocialParty } from "./party-views.ts";
+export { mySocialParty, myPartyInvites } from "./party-views.ts";
 export { launchReadyParty } from "./party-launch.ts";

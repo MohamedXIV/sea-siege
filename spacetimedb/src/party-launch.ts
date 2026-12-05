@@ -1,7 +1,7 @@
 import {SenderError,t} from "spacetimedb/server";
 import spacetimedb from "./schema.ts";
 import {partyCaller,requirePartyEnabled,liveParty} from "./social-party.ts";
-import {partyMembers} from "./party-lifecycle.ts";
+import {partyMembers,bumpPartyRevision} from "./party-lifecycle.ts";
 import {socialContactAllowed} from "./social-access.ts";
 import {MATCHMAKING_RULES as rules} from "./sim/matchmaking-policy.ts";
 import {ADMISSION_WINDOWS} from "./sim/admission-policy.ts";
@@ -14,9 +14,14 @@ import {createEngineMatch,seatHumanPlayer} from "./match-creation.ts";
 export const launchReadyParty=spacetimedb.reducer({partyId:t.u64(),revision:t.u32()},(ctx,{partyId,revision})=>{
   const actor=partyCaller(ctx);requirePartyEnabled(ctx);
   const p=liveParty(ctx,partyId);
-  if(p.leaderId!==actor||p.revision!==revision)throw new SenderError("Party unavailable");
+  if(p.leaderId!==actor)throw new SenderError("Party unavailable");
   const previous=p.lastMatchId!==0n?ctx.db.match.id.find(p.lastMatchId):null;
-  if(previous&&(previous.phase==="lobby"||previous.phase==="active"))return;
+  if(p.lastMatchId!==0n&&!previous)throw Error("Missing party assignment");
+  if(previous&&(previous.phase==="lobby"||previous.phase==="active")){
+    if(revision===p.revision||revision===p.revision-1)return;
+    throw new SenderError("Party unavailable");
+  }
+  if(p.revision!==revision)throw new SenderError("Party unavailable");
   const members=partyMembers(ctx,partyId),now=ctx.timestamp.microsSinceUnixEpoch;
   if(members.length<rules.minSlots||members.length>rules.maxSlots||!members.some(m=>m.accountId===actor)||
      members.some(m=>m.readyRevision!==revision))throw new SenderError("Party is not ready");
@@ -48,7 +53,7 @@ export const launchReadyParty=spacetimedb.reducer({partyId:t.u64(),revision:t.u3
     if(recent)ctx.db.recentMatchmakingTickets.identity.update(next);else ctx.db.recentMatchmakingTickets.insert(next);
   }
   ctx.db.socialParty.id.update({...p,lastMatchId:matchId});
-  // A later rematch requires renewed consent; stale launch is harmless while
-  // the prior match is live. No implicit queued retry.
-  for(const m of members)ctx.db.partyMember.accountId.update({...m,readyRevision:0});
+  // A fresh revision invalidates old launch requests and ready actions even
+  // after the previous match terminates. Invalidate outstanding invitations.
+  bumpPartyRevision(ctx,partyId);
 });
