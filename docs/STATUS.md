@@ -84,3 +84,5 @@ A GitHub merge of the experimental foundation means **source/history consolidati
 Leaderboard candidate correction: 606f96d first CI failed two compound-index DB assertions; replace with explicit scoped/qualified single-column B-tree range, retain tests. Actual Standalone probe pending.
 
 > **2026-12-05 leaderboard verification correction:** code ef1e7b5 / 47513450000 green, 264 unit / 118 DB / 4 endurance, bindings/build/GitGuardian. Shared SDK source in Vitest only resolved Range regression; all original assertions retained. Actual fresh Standalone probe unrun. See LEADERBOARD_CANDIDATE.md. No Ranked/merge/deploy.
+
+> Standalone local gate: explicit scripts/run-isolated-runtime.sh launcher authored for Linux/WSL, focused index or complete smoke. Actual runtime still blocked/unrun, code f1c47ec verified green 47513666949 before launcher. No production change or workflow permission workaround.
