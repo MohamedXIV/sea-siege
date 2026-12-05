@@ -572,7 +572,8 @@ describe("Playable Parity: Quick Play", () => {
         client.getState().subscriptionStatus === "applied", 8000
       );
 
-      const launch = client.quickPlay();
+      await expect(client.quickPlay("invalid" as never)).rejects.toThrow("Invalid bot difficulty");
+      const launch = client.quickPlay("easy");
       await expect(client.quickPlay()).rejects.toThrow("already starting");
       const matchId = await launch;
 

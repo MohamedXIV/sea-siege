@@ -33,6 +33,7 @@ function connectClient(name: string, token?: string): Promise<ConnectedSession> 
           .subscribe([
             "SELECT * FROM public_lobbies",
             "SELECT * FROM my_matches",
+            "SELECT * FROM my_lobby_roster",
             "SELECT * FROM my_memberships",
             "SELECT * FROM my_ships",
             "SELECT * FROM my_structures",
@@ -75,6 +76,9 @@ describe("P0 Two-Client Connected Multiplayer Slice", () => {
     const memA = membershipsA[membershipsA.length - 1]!;
     const matchId = memA.matchId;
     expect(memA.slot).toBe(0);
+    const rosterA=()=>Array.from(clientA.conn.db.myLobbyRoster.iter()).filter(s=>s.matchId===matchId);
+    await waitFor(()=>rosterA().length===1);
+    expect(rosterA()[0]).toMatchObject({slot:0,isHost:true,isYou:true,canManageBots:true});
 
     // 2. Client B connects with genuinely different Identity
     const clientB = await connectClient("ClientB");
@@ -84,6 +88,13 @@ describe("P0 Two-Client Connected Multiplayer Slice", () => {
     await waitFor(() => Array.from(clientB.conn.db.publicLobbies.iter()).some(row => row.id === matchId));
     expect(Array.from(clientB.conn.db.myMatches.iter()).some(row => row.id === matchId)).toBe(false);
 
+    const rosterB=()=>Array.from(clientB.conn.db.myLobbyRoster.iter()).filter(s=>s.matchId===matchId);
+    expect(rosterB()).toEqual([]);
+    await clientA.conn.reducers.addBot({matchId,difficulty:"easy"});
+    await waitFor(()=>rosterA().some(s=>s.controller==="bot"&&s.difficulty==="easy"));
+    expect(rosterB()).toEqual([]);
+    await clientA.conn.reducers.removeBot({matchId,slot:1});
+    await waitFor(()=>rosterA().length===1);
     // 3. Client B joins the same match
     await clientB.conn.reducers.joinMatch({ matchId });
     await waitFor(() =>
@@ -91,6 +102,11 @@ describe("P0 Two-Client Connected Multiplayer Slice", () => {
     );
     const memB = Array.from(clientB.conn.db.myMemberships.iter()).find((m) => m.matchId === matchId)!;
     expect(memB.slot).toBe(1);
+    await waitFor(()=>rosterA().length===2&&rosterB().length===2);
+    expect(rosterB().find(s=>s.slot===1)).toMatchObject({isYou:true,isHost:false,canManageBots:false});
+    expect(rosterB().every(s=>!s.canManageBots)).toBe(true);
+    expect(rosterA().every(s=>!("identity" in s))).toBe(true);
+    await waitFor(()=>!Array.from(clientA.conn.db.publicLobbies.iter()).some(row=>row.id===matchId));
 
     // 4. Both clients receive correct lobby state
     await waitFor(() => {
@@ -107,6 +123,7 @@ describe("P0 Two-Client Connected Multiplayer Slice", () => {
       return mA?.phase === "active" && mB?.phase === "active";
     });
 
+    await waitFor(()=>rosterA().length===0&&rosterB().length===0);
     // 6. Each client sees its own authorized ships and structures
     await waitFor(() =>
       Array.from(clientA.conn.db.myShips.iter()).some((s) => s.matchId === matchId) &&

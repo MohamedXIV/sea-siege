@@ -35,7 +35,7 @@ function latencySummary(samples:CommandSample[]){
 const roster=fanout?["hard","normal","easy","hard"]:["hard","normal","easy","hard","normal","easy","hard"];
 const sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 // Discovery is separate from authorized match metadata; both are control-plane subscriptions.
-const control=["SELECT * FROM public_lobbies","SELECT * FROM my_matches","SELECT * FROM my_memberships","SELECT * FROM my_faction_states"];
+const control=["SELECT * FROM public_lobbies","SELECT * FROM my_matches","SELECT * FROM my_lobby_roster","SELECT * FROM my_memberships","SELECT * FROM my_faction_states"];
 const accessor=(q:string)=>q.slice("SELECT * FROM ".length).replace(/_([a-z])/g,(_,c:string)=>c.toUpperCase());
 type Wire={messages:number;bytes:number};
 type Handle=ReturnType<ReturnType<DbConnection["subscriptionBuilder"]>["subscribe"]>;
@@ -49,8 +49,8 @@ it.skipIf(!reportDir||!order)("same-live-match "+profile+" subscription crossove
  expect(["ABBA","BAAB"]).toContain(order);
  await publishIsolatedVariant("eight-seat");
  const all=[...readFileSync("src/network/spacetime-client.ts","utf8").matchAll(/"(SELECT \* FROM [a-z_]+)"/g)].map(m=>m[1]!);
- expect(new Set(all).size).toBe(19);
- expect(all).toHaveLength(19);
+ expect(new Set(all).size).toBe(20);
+ expect(all).toHaveLength(20);
  for(const q of control)expect(all).toContain(q);
  const extra=all.filter(q=>!control.includes(q));
  expect(extra).toHaveLength(15);
