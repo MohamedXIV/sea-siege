@@ -3,7 +3,7 @@ import { ConnectionId,TimeDuration } from "spacetimedb";
 import { createModuleTestHarness,TestAuth } from "spacetimedb/server/test-utils";
 import spacetimedb,* as mod from "./index";
 import {applyRatingLedgerCandidate} from "./rating-ledger-candidate.ts";
-import {scopedRatingOrderKey,ratingSnapshotKey,LEADERBOARD_CANDIDATE} from "./sim/rating-ledger-policy.ts";
+import {scopedRatingOrderKey,ratingSnapshotKey,leaderboardScanKey,LEADERBOARD_CANDIDATE} from "./sim/rating-ledger-policy.ts";
 import {readLeaderboardCandidate,readMyRatingCandidate} from "./leaderboard-candidate.ts";
 import {MATCH_RULES} from "./sim/match-outcome.ts";
 
@@ -52,7 +52,7 @@ it("rolls back ledger and first participant writes if a later unique-index inser
   // expected order key. First participant insert succeeds before collision.
   const blocker={snapshotKey:ratingSnapshotKey("other",ids[3]!),scopeKey:"fixture",seasonId:"other",
     algorithmVersion:"fixture",accountId:ids[3]!,rating:150533,ratedMatches:1,lastMatchId:999n,leaderboardQualified:false,
-    orderKey:scopedRatingOrderKey("test_pilot",ids[1]!,150533)};
+    orderKey:scopedRatingOrderKey("test_pilot",ids[1]!,150533),leaderboardScanKey:leaderboardScanKey("other",ids[3]!,150533,false)};
   test.withReducerTx(internal,ctx=>ctx.db.playerRating.insert(blocker));
   const before=all();
   expect(()=>apply()).toThrow();

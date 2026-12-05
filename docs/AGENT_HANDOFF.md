@@ -52,3 +52,5 @@ PR #84 branch feat/matchmaking-tickets only; parent #69/#82/#83 untouched. See m
 
 ## #74 bounded leaderboard candidate (current)
 #85 ledger d58baea Gameplay 47504737254 green (260 unit/114 DB/4 endurance). Composite qualification+scope B-tree, bounded keyset read and own identity-bound read helpers, all unregistered. See LEADERBOARD_CANDIDATE.md. Pure/harness tests and separate local Standalone init probe authored. Exact CI and actual runtime gate pending; no public ranked/rating/leaderboard, merge or deploy. Next reviewed policy + trusted ranked creation/outbox/real integration, not arbitrary flag flip. Previous release and migration/storage gates unchanged.
+
+Leaderboard index correction: original 606f96d CI 47511722620 failed two DB page assertions (compound prefix returned empty). Dedicated scoped/qualified single-column scan key and explicit bounded Range replace it; preserve tests/probe. Refresh corrected exact-head CI.

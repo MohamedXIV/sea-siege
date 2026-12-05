@@ -39,3 +39,5 @@ See [RATING_LEDGER_CANDIDATE.md](RATING_LEDGER_CANDIDATE.md) for private schema 
 
 ## Bounded leaderboard candidate
 See [LEADERBOARD_CANDIDATE.md](LEADERBOARD_CANDIDATE.md) for composite qualification+scope index, keyset pagination and caller-bound own rating helper. No public endpoints or approved policy. Dedicated fresh local init probe authored, unrun.
+
+Leaderboard CI correction: composite prefix returned empty in harness; dedicated single-column scoped/qualified scan key with explicit bounds replaces it (see LEADERBOARD_CANDIDATE.md). No runtime proof yet.

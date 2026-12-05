@@ -7,12 +7,18 @@ import {RATING_CANDIDATE} from "./sim/rating-candidate.ts";
 type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
 
 /** Unregistered read helper for isolated tests. No public endpoint, approved
- * season, profile disclosure or production import. Composite B-tree keeps
- * provisional rows out of the scan, even if their rating is higher. */
+ * season, profile disclosure or production import. Qualified scoped scan
+ * key excludes provisional rows before iteration. */
 export function readLeaderboardCandidate(ctx:Ctx,request:LeaderboardRequest){
   const q=normalizeLeaderboardRequest(request);
-  const range=new Range<string>(q.cursor?{tag:"excluded",value:q.cursor}:null,null);
-  const rows=ctx.db.playerRating.byLeaderboardPage.filter([q.scopeKey,true,range]);
+  const prefix=q.scopeKey+":1:";
+  // Fixed-width lowercase hex suffix; ":" bounds prevent crossing any scope
+  // or qualification class. Upper sentinel "g" is beyond every hex suffix.
+  const range=new Range<string>(
+    q.cursor?{tag:"excluded",value:prefix+q.cursor.slice(q.scopeKey.length+1)}:{tag:"included",value:prefix},
+    {tag:"excluded",value:prefix+"g"},
+  );
+  const rows=ctx.db.playerRating.leaderboardScanKey.filter(range);
   return readBoundedLeaderboardPage(q,rows);
 }
 

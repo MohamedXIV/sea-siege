@@ -663,16 +663,14 @@ export const ratingEvent = table(
 );
 /** Mutable derived snapshot, never a client-submitted score. */
 export const playerRating = table(
-  {
-    name: "player_rating",
-    indexes: [{ accessor: "byLeaderboardPage", algorithm: "btree", columns: ["scopeKey", "leaderboardQualified", "orderKey"] as const }] as const,
-  },
+  { name: "player_rating" },
   {
     snapshotKey: t.string().primaryKey(), scopeKey: t.string().index("btree"),
     seasonId: t.string(), algorithmVersion: t.string(), accountId: t.u64(),
     rating: t.i32(), ratedMatches: t.u32(), lastMatchId: t.u64(),
     leaderboardQualified: t.bool(),
     orderKey: t.string().unique(),
+    leaderboardScanKey: t.string().index("btree"),
   },
 );
 

@@ -9,3 +9,6 @@
 
 ## Next
 Owner review of rating and placement policy; design trusted versioned ranked creation + roster, verified account policy, collusion/AFK/disconnect and non-overlapping outstanding rated assignment, durable rating outbox isolated from gameplay finish, transactional retry/blocked recovery. No live rated writes from disabled evidence. Do not publish leaderboard until actual index smoke and privacy/rate gates pass.
+
+## Index correction after CI 47511722620
+The original composite prefix + unbounded Range unexpectedly returned zero rows in two DB harness cases (threshold and direct page). Do not treat that run as green. Replaced compound index with a dedicated nonunique single-column B-tree leaderboardScanKey = scope + qualification marker + fixed-width rating/account suffix. Explicit range lower/upper bounds isolate qualified scope; exclusive cursor maps canonical orderKey to scan key; unique orderKey constraint retained. Same tests and real init probe retained, with derived-key consistency check. This is a schema candidate on unpublished empty rating tables; migration review required if populated. Exact corrected CI pending; actual Standalone still unrun.

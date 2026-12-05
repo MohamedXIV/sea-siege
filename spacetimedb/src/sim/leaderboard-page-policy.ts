@@ -1,4 +1,4 @@
-import {LEADERBOARD_CANDIDATE,ratingScopeKey,scopedRatingOrderKey,ratingSnapshotKey,type RatingSnapshot} from "./rating-ledger-policy.ts";
+import {LEADERBOARD_CANDIDATE,ratingScopeKey,scopedRatingOrderKey,ratingSnapshotKey,leaderboardScanKey,type RatingSnapshot} from "./rating-ledger-policy.ts";
 import {RATING_CANDIDATE} from "./rating-candidate.ts";
 
 export type LeaderboardRequest=Readonly<{seasonId:string;cursor?:string;limit?:number}>;
@@ -38,6 +38,7 @@ export function readBoundedLeaderboardPage(request:LeaderboardRequest,rows:Itera
        row.ratedMatches<LEADERBOARD_CANDIDATE.placementMatches||
        row.snapshotKey!==ratingSnapshotKey(q.seasonId,row.accountId)||
        row.orderKey!==scopedRatingOrderKey(q.seasonId,row.accountId,row.rating)||
+       row.leaderboardScanKey!==leaderboardScanKey(q.seasonId,row.accountId,row.rating,true)||
        row.orderKey<=previous)throw new Error("Invalid leaderboard index row");
     if(entries.length===q.limit)return {entries,nextCursor:previous};
     entries.push({accountId:row.accountId,rating:row.rating,ratedMatches:row.ratedMatches});

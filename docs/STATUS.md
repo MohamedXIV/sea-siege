@@ -80,3 +80,5 @@ The feature branch introduces a real Vite/React/Phaser 4 scaffold and SpacetimeD
 ## Merge policy
 
 A GitHub merge of the experimental foundation means **source/history consolidation only**, not completion of the above issues and not production readiness. Keep release and acceptance work open. Avoid GitHub Actions unless genuinely necessary.
+
+Leaderboard candidate correction: 606f96d first CI failed two compound-index DB assertions; replace with explicit scoped/qualified single-column B-tree range, retain tests. Actual Standalone probe pending.

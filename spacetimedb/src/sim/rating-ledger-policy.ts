@@ -13,7 +13,7 @@ export type RatingEventInput=Readonly<{
 export type RatingSnapshot=Readonly<{
   snapshotKey:string; scopeKey:string; seasonId:string; algorithmVersion:string;
   accountId:bigint; rating:number; ratedMatches:number; lastMatchId:bigint; orderKey:string;
-  leaderboardQualified:boolean;
+  leaderboardQualified:boolean;leaderboardScanKey:string;
 }>;
 export type RatingTransfer=Readonly<{
   accountId:bigint;rank:number;before:number;delta:number;after:number;
@@ -36,6 +36,11 @@ export function ratingSnapshotKey(seasonId:string,accountId:bigint):string{
 }
 export function scopedRatingOrderKey(seasonId:string,accountId:bigint,rating:number):string{
   return ratingScopeKey(seasonId)+":"+leaderboardOrderKey({accountId,rating});
+}
+/** One ranged key, scoped and qualification-prefixed. Unique orderKey
+ * remains the canonical integrity constraint; this is a derived scan key. */
+export function leaderboardScanKey(seasonId:string,accountId:bigint,rating:number,qualified:boolean):string{
+  return ratingScopeKey(seasonId)+":"+(qualified?"1":"0")+":"+leaderboardOrderKey({accountId,rating});
 }
 export function canonicalRatingInput(input:RatingEventInput){
   requireId(input.matchId);
@@ -82,6 +87,7 @@ export function planRatingEvent(input:RatingEventInput,current:readonly RatingSn
        row.orderKey!==scopedRatingOrderKey(c.seasonId,row.accountId,row.rating)||
        !Number.isInteger(row.ratedMatches)||row.ratedMatches<1||row.ratedMatches>=LEDGER_LIMITS.maxRatedMatches||
        row.leaderboardQualified!==(row.ratedMatches>=LEADERBOARD_CANDIDATE.placementMatches)||
+       row.leaderboardScanKey!==leaderboardScanKey(c.seasonId,row.accountId,row.rating,row.leaderboardQualified)||
        row.lastMatchId===c.matchId)throw new RangeError("Invalid current rating snapshot");
     requireId(row.lastMatchId);byId.set(row.accountId,row);
   }
@@ -101,6 +107,7 @@ export function planRatingEvent(input:RatingEventInput,current:readonly RatingSn
     algorithmVersion:RATING_CANDIDATE.version,accountId:t.accountId,rating:t.after,ratedMatches:t.afterMatches,
     lastMatchId:c.matchId,orderKey:scopedRatingOrderKey(c.seasonId,t.accountId,t.after),
     leaderboardQualified:t.afterMatches>=LEADERBOARD_CANDIDATE.placementMatches,
+    leaderboardScanKey:leaderboardScanKey(c.seasonId,t.accountId,t.after,t.afterMatches>=LEADERBOARD_CANDIDATE.placementMatches),
   }));
   return {event,snapshots};
 }

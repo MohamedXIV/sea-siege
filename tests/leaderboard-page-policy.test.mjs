@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {normalizeLeaderboardRequest,readBoundedLeaderboardPage} from "../spacetimedb/src/sim/leaderboard-page-policy.ts";
-import {ratingScopeKey,ratingSnapshotKey,scopedRatingOrderKey,LEADERBOARD_CANDIDATE} from "../spacetimedb/src/sim/rating-ledger-policy.ts";
+import {ratingScopeKey,ratingSnapshotKey,scopedRatingOrderKey,leaderboardScanKey,LEADERBOARD_CANDIDATE} from "../spacetimedb/src/sim/rating-ledger-policy.ts";
 import {RATING_CANDIDATE} from "../spacetimedb/src/sim/rating-candidate.ts";
 
 const snapshot=(id,rating=150000,seasonId="pilot")=>({snapshotKey:ratingSnapshotKey(seasonId,id),scopeKey:ratingScopeKey(seasonId),seasonId,
- algorithmVersion:RATING_CANDIDATE.version,accountId:id,rating,ratedMatches:10,lastMatchId:1n,leaderboardQualified:true,orderKey:scopedRatingOrderKey(seasonId,id,rating)});
+ algorithmVersion:RATING_CANDIDATE.version,accountId:id,rating,ratedMatches:10,lastMatchId:1n,leaderboardQualified:true,orderKey:scopedRatingOrderKey(seasonId,id,rating),leaderboardScanKey:leaderboardScanKey(seasonId,id,rating,true)});
 test("strict page/cursor validation prevents cross-season and malformed key reuse",()=>{
   assert.equal(normalizeLeaderboardRequest({seasonId:"pilot"}).limit,20);
   for(const limit of [0,51,1.5,NaN,Infinity])assert.throws(()=>normalizeLeaderboardRequest({seasonId:"pilot",limit}),RangeError);
