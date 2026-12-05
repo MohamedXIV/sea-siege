@@ -1,0 +1,29 @@
+// Copied only into a freshly published, fixed-local-Standalone probe variant.
+// No network-callable fixture writers or release imports. Init failure aborts
+// publish, so success verifies actual reducer index iteration, not SQL sorting.
+import {readLeaderboardCandidate} from "./leaderboard-candidate.ts";
+import {ratingSnapshotKey,ratingScopeKey,scopedRatingOrderKey,leaderboardScanKey} from "./sim/rating-ledger-policy.ts";
+import {RATING_CANDIDATE} from "./sim/rating-candidate.ts";
+
+export const initLeaderboardProbe=spacetimedb.init(ctx=>{
+  const insert=(accountId:bigint,rating:number,seasonId="pilot",ratedMatches=10)=>ctx.db.playerRating.insert({
+    accountId,rating,seasonId,ratedMatches,lastMatchId:1n,algorithmVersion:RATING_CANDIDATE.version,
+    snapshotKey:ratingSnapshotKey(seasonId,accountId),scopeKey:ratingScopeKey(seasonId),
+    orderKey:scopedRatingOrderKey(seasonId,accountId,rating),leaderboardQualified:ratedMatches>=10,
+      leaderboardScanKey:leaderboardScanKey(seasonId,accountId,rating,ratedMatches>=10),
+  });
+  insert(10n,150000);insert(4n,-100);insert(2n,150000);insert(1n,160000);
+  insert(1n,200000,"other");
+  for(let i=100n;i<300n;i++)insert(i,200000,"pilot",9);
+  const a=readLeaderboardCandidate(ctx,{seasonId:"pilot",limit:2});
+  if(a.entries.map(r=>r.accountId.toString()).join(",")!=="1,2"||!a.nextCursor)throw Error("First page mismatch");
+  const b=readLeaderboardCandidate(ctx,{seasonId:"pilot",limit:2,cursor:a.nextCursor});
+  if(b.entries.map(r=>r.accountId.toString()).join(",")!=="10,4"||b.nextCursor!==null)throw Error("Second page mismatch");
+  if(readLeaderboardCandidate(ctx,{seasonId:"other"}).entries.length!==1||
+     readLeaderboardCandidate(ctx,{seasonId:"absent"}).entries.length!==0)throw Error("Scope mismatch");
+  const key=ratingSnapshotKey("pilot",4n),old=ctx.db.playerRating.snapshotKey.find(key)!;
+  ctx.db.playerRating.snapshotKey.update({...old,rating:170000,orderKey:scopedRatingOrderKey("pilot",4n,170000),leaderboardScanKey:leaderboardScanKey("pilot",4n,170000,true)});
+  if(readLeaderboardCandidate(ctx,{seasonId:"pilot",limit:4}).entries.map(r=>r.accountId.toString()).join(",")!=="4,1,2,10")
+    throw Error("Updated ordering mismatch");
+  console.log("REAL_LEADERBOARD_INDEX: scoped range, ties, qualification, scope, exclusive cursor and update passed");
+});

@@ -46,3 +46,6 @@ At inspected Sea Siege head a0f2a78ac6722ff0b3ba96e5eb0be3bb69ce7b84:
 ## Delivery discipline
 
 Finish the current hardening track first; plan competitive foundation (profiles, results, matchmaking, leaderboards), social foundation (friends, blocking, presence, moderation, chat, notifications), then parties/clans and later seasons/tournaments. Track separate issues and dependencies; not all are launch blockers. Casual bot fill may be opt-in; ranked bot participation is excluded by default proposal. Ranking algorithm, seasons, channel retention and clan rules are not yet approved implementation policies. Build inside Sea Siege first; extract reusable parts only after demonstrated reuse, not as a parallel framework.
+
+## Delivery update
+6a5f1d2 verified #69 hardening baseline (all six Standalone profiles and Gameplay). Begin #71 on separate dependent draft, see [player accounts and profiles](PLAYER_ACCOUNTS_AND_PROFILES.md). Existing branch retained; public launch remains gated. No upstream code copied.

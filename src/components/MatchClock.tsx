@@ -19,12 +19,12 @@ export function MatchClock({ match }: { match: Match }) {
   const remainder = String(seconds % 60).padStart(2, "0");
   return (
     <div role="timer" aria-label="Approximate match time remaining"
-      className={`flex items-center gap-1.5 rounded-lg border bg-slate-950/85 px-3 py-2 font-mono text-xs backdrop-blur-md ${
+      className={`sea-battle-clock flex items-center gap-1.5 font-mono text-xs ${
         seconds <= 60 ? "border-amber-700/60 text-amber-300" :
           "border-sky-800/60 text-sky-200"
       }`}>
       <span>{seconds ? `~${minutes}:${remainder}` : "Resolving…"}</span>
-      <span className="hidden text-[10px] text-slate-400 sm:inline">Core destruction / time limit</span>
+      <span className="sea-clock-guide hidden text-[10px] text-slate-400">Core destruction / time limit</span>
     </div>
   );
 }

@@ -1,0 +1,23 @@
+// ONLY copied by the fixed-local isolated runner into a temporary module.
+// Never imported or registered by the checked-in production entrypoint.
+import type { ReducerCtx } from "spacetimedb/server";
+import type spacetimedb from "./schema.ts";
+import { enqueueRankedScheduledCandidate } from "./ranked-runtime.ts";
+import { RANKED_INTEGRATION_CANDIDATE } from "./sim/ranked-integration-candidate.ts";
+import { RATING_CANDIDATE } from "./sim/rating-candidate.ts";
+import type { RankedRequest } from "./sim/ranked-integration-candidate.ts";
+type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
+export function enrollRankedProbe(ctx:Ctx,request:RankedRequest):void{
+  if(ctx.senderAuth.isInternal)throw Error("Probe requires player identity");
+  const account=ctx.db.playerAccount.identity.find(ctx.sender);
+  const profile=account&&ctx.db.playerProfile.accountId.find(account.id);
+  if(!account||!profile||!["ranked_probe_a","ranked_probe_b","ranked_probe_c","ranked_probe_d"].includes(profile.handle))
+    throw Error("Not an isolated probe account");
+  if(!ctx.db.rankedPilotPolicy.id.find(0))ctx.db.rankedPilotPolicy.insert({
+    id:0,seasonId:"runtime_probe",policyVersion:RANKED_INTEGRATION_CANDIDATE.version,
+    algorithmVersion:RATING_CANDIDATE.version,phase:"open",startsAtUs:0n,endsAtUs:0n});
+  if(!ctx.db.rankedVerification.accountId.find(account.id))
+    ctx.db.rankedVerification.insert({accountId:account.id,identity:ctx.sender,verified:true});
+  const result=enqueueRankedScheduledCandidate(ctx,request);
+  if(result.kind==="denied")throw Error(result.reason);
+}

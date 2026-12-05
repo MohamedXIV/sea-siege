@@ -5,15 +5,15 @@ import spacetimedb, {
   ship, matchMember, factionState,
 } from "./schema.ts";
 import { deadlineMicroseconds } from "./sim/match-outcome.ts";
+import { captureCompetitiveStart } from "./competitive-eligibility.ts";
 import { MATCH_CAPACITY, validMatchCapacity } from "./sim/capacity-policy.ts";
-import { createEngineMatch } from "./match-creation.ts";
+import { createEngineMatch, seatHumanPlayer } from "./match-creation.ts";
 import { admitLobbyCreation, admitMatchStart, requireAdmissionOpen } from "./match-admission.ts";
 import { renewLobbyExpiry, requireLobbyWithinDeadline, disarmLobbyExpiry } from "./lobby-lifecycle.ts";
-import { factionKey, mayControlFaction } from "./sim/faction-ownership.ts";
+import { mayControlFaction } from "./sim/faction-ownership.ts";
 import { matchStillActive } from "./sim/match-outcome.ts";
 export default spacetimedb;
 export { myMaterialDeposits, myMaterialBalances } from "./material-views.ts";
-import { ADVANCED_RESOURCE_KINDS, materialBalanceKey } from "./sim/materials.ts";
 import { ECONOMY_RULES, creditSalvage, shipDefinition } from "./sim/economy.ts";
 import { BOT_RULES } from "./sim/bot-policy.ts";
 import { COMBAT_RULES } from "./sim/combat.ts";
@@ -25,7 +25,7 @@ import { createThreatRouting, type CellPenalty } from "./sim/bot-threat-navigati
 import { advanceShipOnRoute, boundedDeltaSeconds, SHIP_MOTION_RULES } from "./sim/ship-motion.ts";
 import { shipSpeedMultiplier, NO_SHIP_REFITS } from "./sim/ship-refits.ts";
 import {
-  CONSTRUCTION_RULES, initialStructures, structureDefinition, structureOnline, prepareStructureOnline,
+  CONSTRUCTION_RULES, structureDefinition, structureOnline, prepareStructureOnline,
   type StructureKind, type StructureShape,
 } from "./sim/construction.ts";
 import {
@@ -65,60 +65,13 @@ export const joinMatch = spacetimedb.reducer(
     for (const member of ctx.db.matchMember.matchId.filter(matchId)) {
       if (member.identity.isEqual(ctx.sender)) return; // reconnect / idempotent join
     }
+    if (ctx.db.matchOrigin.matchId.find(matchId)?.source === "ranked_matchmaking")
+      throw new SenderError("Ranked roster is locked");
     requireAdmissionOpen(ctx);
     const slot = Array.from({ length: lobby.maxSlots }, (_, index) => index).find(index => !occupied.has(index));
     if (slot === undefined) throw new SenderError("Lobby full");
-    ctx.db.matchMember.insert({
-      id: 0n, matchId, identity: ctx.sender, slot,
-      factionKey: factionKey(matchId, slot),
-    });
-    ctx.db.factionState.insert({
-      id: 0n, matchId, slot, factionKey: factionKey(matchId, slot),
-      controller: "human", salvage: CONSTRUCTION_RULES.startingSalvage,
-      totalSalvageGathered: 0n, eliminated: false,
-    });
-    for (const kind of ADVANCED_RESOURCE_KINDS) {
-      ctx.db.materialBalance.insert({
-        id: 0n, matchId, ownerSlot: slot,
-        materialKey: materialBalanceKey(matchId, slot, kind),
-        kind, amount: 0, totalGathered: 0n,
-      });
-    }
-    const spawn = Array.from(ctx.db.worldSpawn.matchId.filter(matchId)).find(row => row.slot === slot);
-    if (!spawn) throw new SenderError("Missing server-owned spawn assignment");
-    for (const base of initialStructures(slot, spawn.gridX, spawn.gridY)) {
-      const definition = CONSTRUCTION_RULES.definitions[base.kind];
-      ctx.db.structure.insert({
-        id: 0n, matchId, ownerSlot: slot,
-        kind: base.kind, channel: definition.channel, gridX: base.gridX, gridY: base.gridY,
-        width: base.width, height: base.height, hp: definition.hp,
-        lastFiredAtUs: -1n, turretAngleDeg: 0,
-        level: 1, upgradeRemainingUs: 0n, upgradeStartedAtUs: 0n,
-        complete: true, connected: true,
-        completeAtUs: ctx.timestamp.microsSinceUnixEpoch,
-      });
-    }
+    seatHumanPlayer(ctx, matchId, ctx.sender, slot);
     renewLobbyExpiry(ctx, matchId);
-    const x = spawn.gridX - 1.5;
-    const y = spawn.gridY + 1.5;
-    ctx.db.ship.insert({
-      id: 0n,
-      matchId,
-      ownerSlot: slot, factionKey: factionKey(matchId, slot),
-      kind: "scout", hp: ECONOMY_RULES.ships.scout.hp,
-      radiusCells: ECONOMY_RULES.ships.scout.radius,
-      x,
-      y,
-      velocityX: 0,
-      velocityY: 0,
-      hullAngleDeg: 0,
-      turretAngleDeg: 0,
-      lastFiredAtUs: -1n,
-      targetX: x,
-      targetY: y,
-      revision: 0n,
-      updatedAt: ctx.timestamp,
-    });
   },
 );
 
@@ -134,6 +87,7 @@ export const startMatch = spacetimedb.reducer(
     admitMatchStart(ctx);
     disarmLobbyExpiry(ctx, matchId);
     const startUs = ctx.timestamp.microsSinceUnixEpoch;
+    captureCompetitiveStart(ctx, matchId, startUs);
     ctx.db.match.id.update({ ...lobby, phase: "active", startedAtUs: startUs });
     const deadlineUs = deadlineMicroseconds(startUs);
     ctx.db.matchDeadline.insert({
@@ -759,3 +713,34 @@ export { advanceBots } from "./bot-simulation.ts";
 
 export { myVisibleEnemies, myStructures } from "./visibility-views.ts";
 export { myGeminiWorldChunks, myGeminiSalvage, myGeminiShips, myGeminiStructures } from "./gemini-world-views.ts";
+
+export { registerPlayerProfile, myPlayerAccount, lookupPlayerProfile } from "./player-profiles.ts";
+export { myPlayerStats, myRecentMatchResults } from "./player-stats.ts";
+export {
+  enqueueMatchmakingTicket,
+  cancelMatchmakingTicket,
+  expireMatchmakingTicket,
+  retryMatchmaking,
+  myMatchmakingTickets,
+} from "./matchmaking.ts";
+
+export { getMyMatchPlacements } from "./match-placements.ts";
+
+// Internal scheduled candidate delivery; public ranked enrollment remains disabled.
+export { runRankedQueueWake, runRankedSettlementWake, runRankedApplyWake } from "./ranked-runtime.ts";
+
+export { requestFriend, acceptFriend, removeFriend, blockPlayer, unblockPlayer } from "./social-relationships.ts";
+export { mySocialRelationships, mySocialBlocks } from "./social-views.ts";
+
+export { renewMySocialPresence, leaveMySocialPresence, onSocialDisconnect, expireSocialPresence } from "./social-presence.ts";
+export { myFriendPresence } from "./social-views.ts";
+
+export { sendMatchChat,readMatchChat,expireMatchChat } from "./match-chat.ts";
+export { muteChatPlayer,unmuteChatPlayer,myChatMutes,reportChatMessage,listPendingChatReports,resolveChatReport,revokeChatSanction } from "./chat-moderation.ts";
+
+export { mySocialNotifications, markNotificationRead, dismissNotification } from "./social-notifications.ts";
+export { createSocialParty, invitePartyFriend, acceptPartyInvite, declinePartyInvite, leaveSocialParty, kickPartyMember, disbandSocialParty, setPartyReady, expireSocialParty, expirePartyInvite } from "./social-party.ts";
+export { mySocialParty, myPartyInvites } from "./party-views.ts";
+export { launchReadyParty } from "./party-launch.ts";
+
+export { enqueueReadyParty } from "./party-queue.ts";

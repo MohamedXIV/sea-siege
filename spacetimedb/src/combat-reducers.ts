@@ -23,6 +23,9 @@ import { chooseDefenseTarget } from "./sim/defense-targeting.ts";
 import { calculateFinalStandings } from "./sim/final-standings.ts";
 import { cancelMatchConstruction } from "./match-cleanup.ts";
 import { queueTerminalCompaction } from "./retention-scheduler.ts";
+import { recordAuthoritativeMatchResults } from "./player-stats.ts";
+import { recordCompetitiveAssessment } from "./competitive-eligibility.ts";
+import { recordEliminationBatch, recordMatchPlacements } from "./match-placements.ts";
 
 
 /**
@@ -354,8 +357,9 @@ export const advanceCombat = spacetimedb.reducer(
       const cores = Array.from(ctx.db.structure.matchId.filter(matchId))
         .filter((row) => row.kind === "command_core" && row.hp > 0);
       const living = new Set(cores.map((row) => row.ownerSlot));
-      for (const faction of factions) {
-        if (living.has(faction.slot) || faction.eliminated) continue;
+      const newlyEliminated = factions.filter(faction => !living.has(faction.slot) && !faction.eliminated);
+      if (newlyEliminated.length) recordEliminationBatch(ctx, matchId, newlyEliminated);
+      for (const faction of newlyEliminated) {
         ctx.db.factionState.id.update({ ...faction, eliminated: true });
         for (const ship of Array.from(ctx.db.ship.matchId.filter(matchId)))
           if (ship.ownerSlot === faction.slot) destroyShip(ship.id);
@@ -382,6 +386,9 @@ export const advanceCombat = spacetimedb.reducer(
           Array.from(ctx.db.materialBalance.matchId.filter(matchId)),
         )) ctx.db.matchFinalStanding.insert({ id: 0n, matchId, ...row });
       }
+      recordMatchPlacements(ctx, matchId);
+      recordCompetitiveAssessment(ctx, matchId);
+      recordAuthoritativeMatchResults(ctx, matchId);
       // Cancel the one-shot deadline when combat has already decided the match.
       for (const pending of Array.from(ctx.db.matchDeadline.matchId.filter(matchId)))
         ctx.db.matchDeadline.scheduledId.delete(pending.scheduledId);
@@ -806,6 +813,13 @@ export const advanceCombat = spacetimedb.reducer(
     // cores. Preserve end-of-projectile-batch reconciliation on topology loss.
     if(lostSurface)reconcileSupport(timer.matchId);
     if(lostCore)reconcileEliminations(timer.matchId);
+    // Core loss can close the match in this very transaction. Do not let
+    // the pre-impact cannon snapshot or remaining-work calculation retain
+    // its periodic combat timer after the authoritative terminal snapshot.
+    if(ctx.db.match.id.find(timer.matchId)?.phase!=="active"){
+      ctx.db.combatSchedule.scheduledId.delete(timer.scheduledId);
+      return;
+    }
     const remaining = Array.from(ctx.db.projectile.matchId.filter(timer.matchId)).length;
     const pendingAim = Array.from(ctx.db.turretAim.matchId.filter(timer.matchId)).length;
     const pendingAttacks = Array.from(ctx.db.attackOrder.matchId.filter(timer.matchId)).length;

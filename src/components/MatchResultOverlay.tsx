@@ -1,5 +1,5 @@
 import { MATCH_CAPACITY } from "../../spacetimedb/src/sim/capacity-policy";
-import { useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Anchor, RotateCcw, Trophy, XCircle, Scale, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { spacetimeClient, type SpacetimeClientState } from "@/network/spacetime-client";
@@ -25,6 +25,36 @@ export function MatchResultOverlay({
   const match = state.activeMatch;
   const [pending, setPending] = useState<"ai" | "lobby" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    dialogRef.current?.focus();
+    return () => {
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, []);
+
+  const keepFocusInDialog = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Tab") return;
+    const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), [href], input:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    ) ?? []).filter(element => element.getClientRects().length > 0);
+    if (!controls.length) { event.preventDefault(); return; }
+    const first = controls[0]!;
+    const last = controls[controls.length - 1]!;
+    if (event.shiftKey && (document.activeElement === first ||
+      document.activeElement === dialogRef.current)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last ||
+      document.activeElement === dialogRef.current)) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   if (!match) return null;
 
   const finished = match.phase === "finished";
@@ -76,17 +106,18 @@ export function MatchResultOverlay({
 
   return (
     <div data-game-ui="true"
-      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-[#030912]/85 p-3 text-slate-100 backdrop-blur-sm sm:p-6">
-      <section role="dialog" aria-modal="true" aria-labelledby="match-result-heading"
-        className="pointer-events-auto my-auto w-full max-w-3xl space-y-4 rounded-xl border border-sky-800/60 bg-slate-950/95 p-4 shadow-2xl sm:p-6">
-        <header className="space-y-2 border-b border-slate-800 pb-4 text-center">
+      className="sea-result-screen pointer-events-auto absolute inset-0 z-20">
+      <section ref={dialogRef} tabIndex={-1} onKeyDown={keepFocusInDialog}
+        role="dialog" aria-modal="true" aria-labelledby="match-result-heading"
+        className="sea-hud-panel sea-result-panel pointer-events-auto">
+        <header className="sea-result-header" data-outcome={isVictory?"victory":isDraw?"draw":"defeat"}>
           <div className="flex justify-center">
             {isVictory ? <Trophy className="size-9 text-emerald-300" /> :
               isDraw ? <Scale className="size-9 text-amber-300" /> :
               <XCircle className="size-9 text-rose-300" />}
           </div>
           <h1 id="match-result-heading"
-            className={`font-mono text-3xl font-black tracking-[0.2em] sm:text-5xl ${accent}`}>
+            className={`sea-display-title text-3xl font-black tracking-[0.2em] sm:text-5xl ${accent}`}>
             {headline}
           </h1>
           <p className="font-mono text-xs uppercase tracking-wider text-slate-300">
@@ -111,8 +142,9 @@ export function MatchResultOverlay({
                 for this older match.
               </p>
             ) : (
-              <div className="overflow-x-auto rounded border border-slate-700">
-                <table className="w-full min-w-[540px] text-left text-xs">
+              <div role="region" tabIndex={0} aria-label="Scrollable final fleet standings"
+                className="sea-standings-scroll">
+                <table className="sea-standings-table w-full min-w-[540px] text-left text-xs">
                   <thead className="bg-slate-900/90 text-[10px] uppercase tracking-wide text-slate-400">
                     <tr>
                       <th className="p-2">Faction</th><th className="p-2 text-right">Core HP</th>
@@ -125,7 +157,7 @@ export function MatchResultOverlay({
                   <tbody>
                     {standings.map(row => (
                       <tr key={row.slot} className={`border-t border-slate-800 ${
-                        row.slot === mySlot ? "bg-sky-950/35" : "bg-slate-950"
+                        row.slot === mySlot ? "sea-standing-local" : "sea-standing-other"
                       }`}>
                         <th className="whitespace-nowrap p-2 font-semibold text-slate-200">
                           {row.slot === match.winnerSlot ? "★ " : ""}
@@ -157,10 +189,10 @@ export function MatchResultOverlay({
         {error && <p role="alert"
           className="rounded border border-rose-700/60 bg-rose-950/40 p-2 text-xs text-rose-200">{error}</p>}
 
-        <div className="flex flex-wrap items-center justify-center gap-2 border-t border-slate-800 pt-4">
+        <div className="sea-result-actions">
           {botDuel && (
             <Button onClick={() => void act("ai")} disabled={!connected || pending !== null}
-              className="bg-emerald-700 text-white hover:bg-emerald-600">
+              data-deploy-primary="true">
               <RotateCcw className="size-4" />
               {pending === "ai" ? "Preparing rematch..." : "Rematch vs AI"}
             </Button>

@@ -4,10 +4,12 @@ import { DbConnection } from "../src/module_bindings";
 import { summarizeRuntimeHistograms } from "../scripts/runtime-histograms.mjs";
 import { assessBusyLoad } from "../scripts/runtime-load-quality.mjs";
 import { MATCH_RULES } from "../spacetimedb/src/sim/match-outcome.ts";
+import { MATCHMAKING_RULES } from "../spacetimedb/src/sim/matchmaking-policy.ts";
 import { LOBBY_RULES } from "../spacetimedb/src/sim/lobby-policy.ts";
 import { ADMISSION_RULES } from "../spacetimedb/src/sim/admission-policy.ts";
 import { MATCH_CAPACITY } from "../spacetimedb/src/sim/capacity-policy.ts";
-import { eightSeatDatabase, retentionCanaryDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
+import { PROFILE_ABUSE_LIMITS } from "../spacetimedb/src/sim/profile-policy.ts";
+import { eightSeatDatabase, retentionCanaryDatabase, leaderboardProbeDatabase, publishIsolatedVariant, canarySql } from "./isolated-runtime-module";
 
 // Deliberately cannot connect to dev/prod/Maincloud or a user-selected URL.
 const host="http://127.0.0.1:33017";
@@ -516,3 +518,354 @@ it.skipIf(!reportDir||profile!=="smoke")("release capacity and isolated real ret
     console.log("REAL_RETENTION_CANARY "+JSON.stringify(report));
   }finally{closing=true;for(const c of conns)c.disconnect();}
 },180000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real player identity/profile contract",async()=>{
+  // Separate clients on unmodified release DB; no added gameplay subscription.
+  const conns:DbConnection[]=[];
+  let closing=false;
+  const errors:string[]=[];
+  async function connect(token?:string){
+    let identity="",authToken="",applied=false;
+    const conn=DbConnection.builder().withUri(host).withDatabaseName("sea-siege-runtime-ci").withToken(token)
+      .onConnect((_,id,t)=>{identity=id.toHexString();authToken=t;})
+      .onConnectError((_,err)=>errors.push(String(err)))
+      .onDisconnect((_,err)=>{if(!closing)errors.push(String(err));}).build();
+    conns.push(conn);
+    await until(()=>!!identity||errors.length>0,"profile connect");
+    expect(errors).toEqual([]);
+    conn.subscriptionBuilder().onApplied(()=>{applied=true;}).onError(()=>errors.push("profile subscription failed"))
+      .subscribe("SELECT * FROM my_player_account");
+    await until(()=>applied||errors.length>0,"profile subscription");
+    expect(errors).toEqual([]);
+    return {conn,identity,token:authToken};
+  }
+  const mine=(c:DbConnection)=>Array.from(c.db.myPlayerAccount.iter());
+  const ownerSql=(q:string)=>canarySql(q,"sea-siege-runtime-ci");
+  const windowAccepted=(key:string)=>{
+    const rows=ownerSql(`SELECT accepted FROM admission_window WHERE key = '${key}'`)[0]??[];
+    return rows.length?Number((rows[0] as [number|string])[0]):null;
+  };
+  const expectProcedureReject=async(call:Promise<unknown>,expected:string)=>{
+    let caught:unknown;
+    try{await call;}catch(err){caught=err;}
+    expect(caught,"expected procedure rejection containing "+expected).toBeDefined();
+    const message=caught instanceof Error?caught.message:String(caught);
+    expect(message).toContain(expected);
+  };
+  try{
+    // The preceding admission smoke intentionally leaves release DB paused.
+    ownerSql("UPDATE admission_control SET paused = false WHERE id = 0");
+    const alice=await connect(), bob=await connect(), guest=await connect();
+    expect(mine(alice.conn)).toEqual([]);
+    await alice.conn.reducers.registerPlayerProfile({handle:"Fleet_One"});
+    await until(()=>mine(alice.conn).length===1,"profile created");
+    expect(mine(alice.conn)[0]?.handle).toBe("fleet_one");
+    await expect(bob.conn.reducers.registerPlayerProfile({handle:"FLEET_ONE"})).rejects.toThrow("unavailable");
+    expect(mine(bob.conn)).toEqual([]);
+    await bob.conn.reducers.registerPlayerProfile({handle:"fleet_two"});
+    await until(()=>mine(bob.conn).length===1,"second profile");
+    const aliceId=mine(alice.conn)[0]!.accountId, bobId=mine(bob.conn)[0]!.accountId;
+    expect(bobId).not.toBe(aliceId);
+    expect(windowAccepted("global:profile_register:hour")).toBe(2);
+    expect(windowAccepted("global:profile_register:day")).toBe(2);
+    expect(await bob.conn.procedures.lookupPlayerProfile({handle:"Fleet_One"})).toEqual([
+      {accountId:aliceId,handle:"fleet_one"}
+    ]);
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(1);
+    expect(windowAccepted(`account:profile_lookup:${bobId}`)).toBe(1);
+    // Unregistered guest lookup spam returns [] and creates zero admission_window rows.
+    for(let i=0;i<5;i++){
+      expect(await guest.conn.procedures.lookupPlayerProfile({handle:"fleet_one"})).toEqual([]);
+      expect(await guest.conn.procedures.lookupPlayerProfile({handle:"missing_fleet"})).toEqual([]);
+    }
+    expect(mine(guest.conn)).toEqual([]);
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(1);
+    expect((ownerSql("SELECT key FROM admission_window")[0]??[]).map(r=>String((r as [string])[0]))
+      .filter(k=>k.startsWith("account:profile_lookup:"))).toEqual([`account:profile_lookup:${bobId}`]);
+    const reload=await connect(alice.token);
+    expect(reload.identity).toBe(alice.identity);
+    expect(mine(reload.conn)).toEqual(mine(alice.conn));
+    // Under operator pause: idempotent registration succeeds, fresh registration and registered lookup fail,
+    // and unregistered guest lookup still returns [] with zero quota writes.
+    ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
+    await reload.conn.reducers.registerPlayerProfile({handle:"FLEET_ONE"});
+    expect(mine(reload.conn)).toEqual(mine(alice.conn));
+    await expect(guest.conn.reducers.registerPlayerProfile({handle:"fleet_three"})).rejects.toThrow("temporarily paused");
+    await expectProcedureReject(bob.conn.procedures.lookupPlayerProfile({handle:"fleet_one"}),"Profile lookup is temporarily paused");
+    expect(await guest.conn.procedures.lookupPlayerProfile({handle:"fleet_one"})).toEqual([]);
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(1);
+    expect(windowAccepted(`account:profile_lookup:${bobId}`)).toBe(1);
+    ownerSql("UPDATE admission_control SET paused = false WHERE id = 0");
+    // Exhaust bob's per-account hourly lookup quota and verify rollback of global lookup counter.
+    for(let i=1;i<PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour;i++){
+      expect(await bob.conn.procedures.lookupPlayerProfile({handle:"fleet_one"})).toEqual([
+        {accountId:aliceId,handle:"fleet_one"}
+      ]);
+    }
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour);
+    expect(windowAccepted(`account:profile_lookup:${bobId}`)).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour);
+    await expectProcedureReject(bob.conn.procedures.lookupPlayerProfile({handle:"fleet_one"}),"Profile lookup rate limit reached");
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour);
+    expect(windowAccepted(`account:profile_lookup:${bobId}`)).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour);
+    // Another registered caller (alice) still has her own per-account lookup quota.
+    expect(await alice.conn.procedures.lookupPlayerProfile({handle:"fleet_two"})).toEqual([
+      {accountId:bobId,handle:"fleet_two"}
+    ]);
+    expect(windowAccepted("global:profile_lookup:hour")).toBe(PROFILE_ABUSE_LIMITS.maxAccountLookupsPerUtcHour+1);
+    expect(windowAccepted(`account:profile_lookup:${aliceId}`)).toBe(1);
+    for(const table of ["player_account","player_profile","admission_window"]){
+      const forbidden=await fetch(host+"/v1/database/sea-siege-runtime-ci/sql",{
+        method:"POST",headers:{Authorization:"Bearer "+guest.token,"Content-Type":"text/plain"},
+        body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
+      });
+      expect(forbidden.ok,table).toBe(false);
+    }
+    expect(errors).toEqual([]);
+    console.log("REAL_PLAYER_PROFILES: identity reload, unique handle, private tables, pause/quota abuse controls, zero guest quota rows passed");
+  }finally{
+    ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
+    closing=true;for(const c of conns)c.disconnect();
+  }
+},90000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real authoritative player stats and match results",async()=>{
+  // Reuses isolated retention-canary DB (10s match duration, 8s grace) so real
+  // scheduled finish + compaction survival + reload are verified end-to-end.
+  const conns:DbConnection[]=[];
+  let closing=false;
+  const errors:string[]=[];
+  const statsQueries=[
+    ...queries,
+    "SELECT * FROM my_player_account",
+    "SELECT * FROM my_player_stats",
+    "SELECT * FROM my_recent_match_results",
+  ];
+  async function connect(token?:string){
+    let identity="",authToken="",applied=false;
+    const conn=DbConnection.builder().withUri(host).withDatabaseName(retentionCanaryDatabase).withToken(token)
+      .onConnect((_,id,t)=>{identity=id.toHexString();authToken=t;})
+      .onConnectError((_,err)=>errors.push(String(err)))
+      .onDisconnect((_,err)=>{if(!closing)errors.push(String(err));}).build();
+    conns.push(conn);
+    await until(()=>!!identity||errors.length>0,"stats connect");
+    expect(errors).toEqual([]);
+    conn.subscriptionBuilder().onApplied(()=>{applied=true;}).onError(()=>errors.push("stats subscription failed"))
+      .subscribe(statsQueries);
+    await until(()=>applied||errors.length>0,"stats subscriptions");
+    expect(errors).toEqual([]);
+    return {conn,identity,token:authToken};
+  }
+  const rows=(c:DbConnection,name:string):any[]=>Array.from((c.db as any)[name].iter());
+  const compactionState=(id:bigint)=>
+    canarySql("SELECT status, deleted_rows FROM retention_progress WHERE match_id = "+id)[0]![0] as [string,number|string]|undefined;
+  try{
+    const playerA=await connect(), playerB=await connect(), guest=await connect();
+    await playerA.conn.reducers.registerPlayerProfile({handle:"stats_alpha"});
+    await playerB.conn.reducers.registerPlayerProfile({handle:"stats_beta"});
+    await until(()=>rows(playerA.conn,"myPlayerAccount").length===1&&rows(playerB.conn,"myPlayerAccount").length===1,"stats profiles");
+    const accountA=rows(playerA.conn,"myPlayerAccount")[0].accountId as bigint;
+    const accountB=rows(playerB.conn,"myPlayerAccount")[0].accountId as bigint;
+
+    await playerA.conn.reducers.createMatch({maxSlots:2});
+    await until(()=>rows(playerA.conn,"myMatches").length===1,"stats match created");
+    const matchId=rows(playerA.conn,"myMatches")[0].id as bigint;
+    await playerB.conn.reducers.joinMatch({matchId});
+    await until(()=>rows(playerB.conn,"myMemberships").some(m=>m.matchId===matchId),"playerB joined");
+    await playerA.conn.reducers.startMatch({matchId});
+
+    await until(()=>rows(playerA.conn,"myMatches").some(r=>r.id===matchId&&r.phase==="finished"),"stats match deadline",20000);
+    await until(()=>rows(playerA.conn,"myPlayerStats").length===1&&rows(playerA.conn,"myRecentMatchResults").length===1&&
+      rows(playerB.conn,"myPlayerStats").length===1&&rows(playerB.conn,"myRecentMatchResults").length===1,"stats propagated");
+
+    const statsA=rows(playerA.conn,"myPlayerStats"), resultsA=rows(playerA.conn,"myRecentMatchResults");
+    const statsB=rows(playerB.conn,"myPlayerStats"), resultsB=rows(playerB.conn,"myRecentMatchResults");
+    expect(resultsA[0].matchId).toBe(matchId);
+    expect(resultsA[0].accountId).toBe(accountA);
+    expect(resultsA[0].matchKind).toBe("pvp");
+    expect(resultsA[0].competitiveEligible).toBe(false);
+    expect(resultsA[0].humanCount).toBe(2);
+    expect(resultsA[0].botCount).toBe(0);
+    expect(resultsB[0].matchId).toBe(matchId);
+    expect(resultsB[0].accountId).toBe(accountB);
+    expect(resultsB[0].matchKind).toBe("pvp");
+    expect(resultsB[0].competitiveEligible).toBe(false);
+    expect([resultsA[0].outcome,resultsB[0].outcome].sort()).toEqual(["loss","win"]);
+    expect(statsA[0].bucket).toBe("pvp");
+    expect(statsA[0].matchesPlayed).toBe(1);
+    expect(statsA[0].lastMatchId).toBe(matchId);
+    expect(statsB[0].bucket).toBe("pvp");
+    expect(statsB[0].matchesPlayed).toBe(1);
+    expect(statsB[0].lastMatchId).toBe(matchId);
+    expect(rows(guest.conn,"myPlayerStats")).toEqual([]);
+    expect(rows(guest.conn,"myRecentMatchResults")).toEqual([]);
+
+    const frozen=canarySql("SELECT origin, season_id, algorithm_version FROM competitive_start WHERE match_id = "+matchId)[0];
+    expect(frozen).toEqual([["manual","",""]]);
+    expect(canarySql("SELECT eligible FROM competitive_assessment WHERE match_id = "+matchId)[0]).toEqual([[false]]);
+    const placement=await playerA.conn.procedures.getMyMatchPlacements({matchId});
+    expect(placement).toHaveLength(1);
+    expect(placement[0]?.complete).toBe(true);
+    expect(placement[0]?.entries).toHaveLength(2);
+    expect(placement[0]?.entries[0]?.rank).toBe(1);
+    expect(await playerB.conn.procedures.getMyMatchPlacements({matchId})).toEqual(placement);
+    expect(await guest.conn.procedures.getMyMatchPlacements({matchId})).toEqual([]);
+
+    // Stats and immutable match results must survive scheduled runtime compaction.
+    await until(()=>compactionState(matchId)?.[0]==="complete","stats match compaction",30000);
+    expect(canarySql("SELECT id FROM ship WHERE match_id = "+matchId)[0]).toEqual([]);
+    expect(rows(playerA.conn,"myPlayerStats")).toEqual(statsA);
+    expect(rows(playerA.conn,"myRecentMatchResults")).toEqual(resultsA);
+
+    // Same-token reload recovers identical stats and recent results after compaction.
+    const reloadA=await connect(playerA.token);
+    expect(reloadA.identity).toBe(playerA.identity);
+    expect(rows(reloadA.conn,"myPlayerStats")).toEqual(statsA);
+    expect(rows(reloadA.conn,"myRecentMatchResults")).toEqual(resultsA);
+    expect(await reloadA.conn.procedures.getMyMatchPlacements({matchId})).toEqual(placement);
+    console.log("REAL_MATCH_PLACEMENTS: authoritative deadline placements, member isolation, compaction and reload passed");
+    expect(canarySql("SELECT origin, season_id, algorithm_version FROM competitive_start WHERE match_id = "+matchId)[0]).toEqual(frozen);
+    expect(canarySql("SELECT eligible FROM competitive_assessment WHERE match_id = "+matchId)[0]).toEqual([[false]]);
+    console.log("REAL_COMPETITIVE_EVIDENCE: start snapshot and disabled terminal assessment survived compaction");
+    expect(canarySql("SELECT match_id FROM rating_event")[0]).toEqual([]);
+    expect(canarySql("SELECT account_id FROM player_rating")[0]).toEqual([]);
+    console.log("REAL_RATING_DISABLED: casual finish and compaction did not write rating tables");
+
+    // Raw private stats/results tables must deny direct SQL reads for guests and registered players alike.
+    for(const token of [guest.token,playerA.token]){
+      for(const table of ["player_match_result","player_stats","recent_player_results","faction_elimination","match_placement","competitive_start","competitive_assessment","rating_event","player_rating"]){
+        const forbidden=await fetch(host+"/v1/database/"+retentionCanaryDatabase+"/sql",{
+          method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
+          body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
+        });
+        expect(forbidden.ok,table).toBe(false);
+      }
+    }
+    expect(errors).toEqual([]);
+    console.log("REAL_PLAYER_STATS: authoritative finish, pvp bucket, compaction survival, reload persistence, guest isolation, private SQL denial passed");
+  }finally{
+    closing=true;for(const c of conns)c.disconnect();
+  }
+},120000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real matchmaking ticket lifecycle and atomic pre-seated lobby",async()=>{
+  // Runs against unmodified release DB; subscribes separately without mutating production client queries.
+  const conns:DbConnection[]=[];
+  let closing=false;
+  const errors:string[]=[];
+  const mmQueries=[
+    ...queries,
+    "SELECT * FROM my_matchmaking_tickets",
+  ];
+  async function connect(token?:string){
+    let identity="",authToken="",applied=false;
+    const conn=DbConnection.builder().withUri(host).withDatabaseName("sea-siege-runtime-ci").withToken(token)
+      .onConnect((_,id,t)=>{identity=id.toHexString();authToken=t;})
+      .onConnectError((_,err)=>errors.push(String(err)))
+      .onDisconnect((_,err)=>{if(!closing)errors.push(String(err));}).build();
+    conns.push(conn);
+    await until(()=>!!identity||errors.length>0,"matchmaking connect");
+    expect(errors).toEqual([]);
+    conn.subscriptionBuilder().onApplied(()=>{applied=true;}).onError(()=>errors.push("matchmaking subscription failed"))
+      .subscribe(mmQueries);
+    await until(()=>applied||errors.length>0,"matchmaking subscriptions");
+    expect(errors).toEqual([]);
+    return {conn,identity,token:authToken};
+  }
+  const rows=(c:DbConnection,name:string):any[]=>Array.from((c.db as any)[name].iter());
+  const ownerSql=(q:string)=>canarySql(q,"sea-siege-runtime-ci");
+  try{
+    ownerSql("UPDATE admission_control SET paused = false WHERE id = 0");
+    const playerA=await connect(), playerB=await connect(), guest=await connect();
+
+    await expect(playerA.conn.reducers.enqueueMatchmakingTicket({mode:"ranked",minSlots:2,maxSlots:2}))
+      .rejects.toThrow("Ranked matchmaking is not enabled");
+    await playerA.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    await until(()=>rows(playerA.conn,"myMatchmakingTickets").length===1,"playerA queued");
+    expect(rows(playerA.conn,"myMatchmakingTickets")[0].status).toBe("queued");
+    expect(rows(playerA.conn,"myMatchmakingTickets")[0].matchedMatchId).toBe(0n);
+    expect(rows(guest.conn,"myMatchmakingTickets")).toEqual([]);
+
+    await playerB.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    await until(()=>rows(playerA.conn,"myMatchmakingTickets")[0]?.status==="matched"&&
+      rows(playerB.conn,"myMatchmakingTickets")[0]?.status==="matched","atomic match formed");
+    const matchId=rows(playerA.conn,"myMatchmakingTickets")[0].matchedMatchId as bigint;
+    expect(matchId).toBeGreaterThan(0n);
+    expect(rows(playerB.conn,"myMatchmakingTickets")[0].matchedMatchId).toBe(matchId);
+
+    await until(()=>rows(playerA.conn,"myMatches").some(m=>m.id===matchId&&m.phase==="lobby")&&
+      rows(playerB.conn,"myMatches").some(m=>m.id===matchId&&m.phase==="lobby"),"pre-seated lobby visible");
+    expect(rows(playerA.conn,"myMemberships").some(m=>m.matchId===matchId)).toBe(true);
+    expect(rows(playerB.conn,"myMemberships").some(m=>m.matchId===matchId)).toBe(true);
+    expect(rows(guest.conn,"publicLobbies").some(l=>l.id===matchId)).toBe(false);
+    expect(ownerSql("SELECT ticket_id FROM matchmaking_ticket_expiry")[0]).toEqual([]);
+
+    // Same-token reconnect recovers matched ticket & pre-seated lobby.
+    const reloadA=await connect(playerA.token);
+    expect(reloadA.identity).toBe(playerA.identity);
+    expect(rows(reloadA.conn,"myMatchmakingTickets")).toEqual(rows(playerA.conn,"myMatchmakingTickets"));
+    expect(rows(reloadA.conn,"myMatches").some(m=>m.id===matchId&&m.phase==="lobby")).toBe(true);
+    await expect(playerA.conn.reducers.cancelMatchmakingTicket({
+      ticketId:rows(playerA.conn,"myMatchmakingTickets")[0].id,
+    })).rejects.toThrow("already matched");
+
+    // Lost response / reconnect while assigned must not create another ticket.
+    await reloadA.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    expect(rows(reloadA.conn,"myMatchmakingTickets")).toEqual(rows(playerA.conn,"myMatchmakingTickets"));
+    await expect(reloadA.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:3})).rejects.toThrow("active matchmaking assignment");
+
+    // Cancel path: owner-only cancel disarms expiry timer and updates view.
+    await guest.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:4});
+    await until(()=>rows(guest.conn,"myMatchmakingTickets").length===1,"guest queued");
+    const guestTicketId=rows(guest.conn,"myMatchmakingTickets")[0].id as bigint;
+    await expect(playerB.conn.reducers.cancelMatchmakingTicket({ticketId:guestTicketId}))
+      .rejects.toThrow("Matchmaking ticket unavailable");
+    await guest.conn.reducers.cancelMatchmakingTicket({ticketId:guestTicketId});
+    await until(()=>rows(guest.conn,"myMatchmakingTickets")[0]?.status==="cancelled","guest cancelled");
+    expect(ownerSql("SELECT ticket_id FROM matchmaking_ticket_expiry")[0]).toEqual([]);
+
+    // A saturated oldest host leaves compatible tickets queued. Free a lobby
+    // and let the actual one-shot scheduler match them without new arrivals.
+    const blockedHost=await connect(), partner=await connect();
+    for(let i=0;i<ADMISSION_RULES.maxHostedLobbies;i++)await blockedHost.conn.reducers.createMatch({maxSlots:2});
+    await until(()=>rows(blockedHost.conn,"myMatches").length===ADMISSION_RULES.maxHostedLobbies,"host lobby cap");
+    const releaseId=rows(blockedHost.conn,"myMatches")[0].id as bigint;
+    await blockedHost.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    await partner.conn.reducers.enqueueMatchmakingTicket({mode:"casual",minSlots:2,maxSlots:2});
+    expect(rows(blockedHost.conn,"myMatchmakingTickets")[0].status).toBe("queued");
+    expect(rows(partner.conn,"myMatchmakingTickets")[0].status).toBe("queued");
+    expect(ownerSql("SELECT singleton FROM matchmaking_retry")[0]).toEqual([[0]]);
+    await blockedHost.conn.reducers.cancelLobby({matchId:releaseId});
+    await until(()=>rows(blockedHost.conn,"myMatchmakingTickets")[0]?.status==="matched"&&rows(partner.conn,"myMatchmakingTickets")[0]?.status==="matched","real retry after capacity release",MATCHMAKING_RULES.retryDelayMs+15000);
+    expect(ownerSql("SELECT singleton FROM matchmaking_retry")[0]).toEqual([]);
+    expect(rows(blockedHost.conn,"myMatchmakingTickets")[0].matchedMatchId).toBe(rows(partner.conn,"myMatchmakingTickets")[0].matchedMatchId);
+    console.log("REAL_MATCHMAKING_RETRY: capacity release matched existing queue, no new arrivals, retry timer drained");
+
+    // Private matchmaking tables must deny direct SQL reads.
+    for(const token of [guest.token,playerA.token]){
+      for(const table of ["matchmaking_ticket","matchmaking_ticket_expiry","matchmaking_retry","recent_matchmaking_tickets","match_origin"]){
+        const forbidden=await fetch(host+"/v1/database/sea-siege-runtime-ci/sql",{
+          method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"text/plain"},
+          body:"SELECT * FROM "+table,signal:AbortSignal.timeout(5000),
+        });
+        expect(forbidden.ok,table).toBe(false);
+      }
+    }
+    expect(errors).toEqual([]);
+    console.log("REAL_MATCHMAKING: atomic enqueue/match, pre-seated lobby, reload persistence, owner-only cancel, private SQL denial passed");
+  }finally{
+    ownerSql("UPDATE admission_control SET paused = true WHERE id = 0");
+    closing=true;for(const c of conns)c.disconnect();
+  }
+},90000);
+
+
+it.skipIf(!reportDir||profile!=="smoke")("real isolated leaderboard B-tree range probe",async()=>{
+  await publishIsolatedVariant("leaderboard-probe");
+  // Inspect seeded rows only on the dedicated fresh local database.
+  expect(canarySql("SELECT account_id FROM player_rating",leaderboardProbeDatabase)[0]).toHaveLength(205);
+  expect(canarySql("SELECT rating FROM player_rating WHERE snapshot_key = 'pilot:normalized-pairwise-elo-v0:0000000000000004'",leaderboardProbeDatabase)[0]).toEqual([[170000]]);
+  console.log("REAL_LEADERBOARD_PROBE: isolated init committed ordered cursor assertions and fixture update");
+},90000);
