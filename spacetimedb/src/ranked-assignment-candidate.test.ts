@@ -134,6 +134,7 @@ it("finished gameplay keeps locks pending settlement and old evidence denies pos
   expect(test.db.competitiveAssessment.matchId.find(a.matchId)?.eligible).toBe(false);
   expect(test.db.ratingEvent.count()).toBe(0n);
   expect(test.db.rankedAccountLock.count()).toBe(2n);
+  expect(test.db.rankedRatingOutbox.matchId.find(a.matchId)?.state).toBe("pending");
   expect(test.withReducerTx(internal,ctx=>releaseCancelledRankedAssignment(ctx,a.matchId))).toBe(false);
   expect(enqueue(0)).toEqual({kind:"assigned",matchId:a.matchId});
 });
@@ -149,4 +150,20 @@ it("hard canonical queue cap and stale scope revalidation",()=>{
   expect(enqueue(20,4).kind).toBe("queued");
   expect(test.db.rankedQueueTicket.accountId.find(ids[20]!)?.scopeKey).toBe(ratingScopeKey("other_pilot"));
   expect(test.db.match.count()).toBe(0n);
+});
+
+it("failure after allocation rolls back world, assignment, quota and queue consumption",()=>{
+  const {test,internal,enable,enqueue,assign}=setup(2);
+  enable();enqueue(0);enqueue(1);
+  expect(()=>test.withReducerTx(internal,ctx=>{
+    const result=assignRankedCandidate(ctx);
+    expect(result.kind).toBe("assigned");
+    throw Error("forced rollback after allocation");
+  })).toThrow("forced rollback after allocation");
+  expect(test.db.match.count()).toBe(0n);
+  expect(test.db.rankedAssignment.count()).toBe(0n);
+  expect(test.db.rankedAccountLock.count()).toBe(0n);
+  expect(test.db.rankedQueueTicket.count()).toBe(2n);
+  expect(test.db.admissionWindow.key.find("global:create")).toBeNull();
+  expect(assign().kind).toBe("assigned");
 });

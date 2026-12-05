@@ -1,5 +1,6 @@
 import type { ReducerCtx } from "spacetimedb/server";
 import type spacetimedb from "./schema.ts";
+import { captureRankedStartCandidate, recordRankedRatingOutbox } from "./ranked-rating-evidence.ts";
 import { MATCH_CAPACITY } from "./sim/capacity-policy.ts";
 import { COMPETITIVE_POLICY, assessCompetitiveEvidence, type RosterEntry } from "./sim/competitive-eligibility-policy.ts";
 
@@ -38,6 +39,8 @@ export function captureCompetitiveStart(ctx:Ctx,matchId:bigint,startedAtUs:bigin
   if(!match||match.phase!=="lobby"||!match.host.isEqual(ctx.sender)||
       startedAtUs!==ctx.timestamp.microsSinceUnixEpoch||ctx.db.competitiveStart.matchId.find(matchId))return;
   const roster=readRoster(ctx,matchId,match.maxSlots);
+  if(ctx.db.matchOrigin.matchId.find(matchId)?.source==="ranked_matchmaking")
+    captureRankedStartCandidate(ctx,matchId,startedAtUs,roster);
   ctx.db.competitiveStart.insert({
     matchId,startedAtUs,origin:ctx.db.matchOrigin.matchId.find(matchId)?.source??"legacy_unknown",
     policyVersion:COMPETITIVE_POLICY.version,placementVersion:COMPETITIVE_POLICY.placementVersion,
@@ -58,4 +61,6 @@ export function recordCompetitiveAssessment(ctx:Ctx,matchId:bigint):void {
     maxSlots:match.maxSlots,...roster,placement:ctx.db.matchPlacement.matchId.find(matchId)??null,
   });
   ctx.db.competitiveAssessment.insert({matchId,policyVersion:COMPETITIVE_POLICY.version,...assessment});
+  if(ctx.db.matchOrigin.matchId.find(matchId)?.source==="ranked_matchmaking")
+    recordRankedRatingOutbox(ctx,matchId,roster);
 }

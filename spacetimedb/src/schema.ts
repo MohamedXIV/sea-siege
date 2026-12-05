@@ -708,6 +708,27 @@ export const rankedAccountLock = table(
   { accountId: t.u64().primaryKey(), matchId: t.u64().index("btree"), ticketId: t.u64() },
 );
 
+/** Separate new-version candidate evidence. Never grants authority to the
+ * permanently disabled competitive-evidence-v1 record. */
+export const rankedStartCandidate = table(
+  { name: "ranked_start_candidate" },
+  { matchId: t.u64().primaryKey(), assignedAtUs: t.i64(), startedAtUs: t.i64(),
+    seasonId: t.string(), scopeKey: t.string(), policyVersion: t.string(),
+    algorithmVersion: t.string(), placementVersion: t.string(),
+    entries: t.array(rankedAssignmentEntry) },
+);
+const rankedOutboxPlacement = t.object("RankedOutboxPlacement", { accountId: t.u64(), rank: t.u32() });
+/** Frozen input and mutable delivery metadata. No registered settlement
+ * worker. Terminal rows use a non-due sentinel, retained for audit. */
+export const rankedRatingOutbox = table(
+  { name: "ranked_rating_outbox" },
+  { matchId: t.u64().primaryKey(), seasonId: t.string(), scopeKey: t.string(),
+    policyVersion: t.string(), algorithmVersion: t.string(), assignedAtUs: t.i64(),
+    startedAtUs: t.i64(), endedAtUs: t.i64(), placements: t.array(rankedOutboxPlacement),
+    state: t.string(), attempts: t.u32(), generation: t.u32(),
+    dueAtUs: t.i64().index("btree"), reason: t.string() },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -722,5 +743,6 @@ const spacetimedb = schema({
   factionElimination, matchPlacement, competitiveStart, competitiveAssessment,
   ratingEvent, playerRating,
   rankedPilotPolicy, rankedVerification, rankedQueueTicket, rankedAssignment, rankedAccountLock,
+  rankedStartCandidate, rankedRatingOutbox,
 });
 export default spacetimedb;

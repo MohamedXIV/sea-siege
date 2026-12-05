@@ -47,3 +47,6 @@ New pure tests: upper-bound proof, 64-ticket adversarial tripartite exhaustion v
 
 ## Ranked assignment candidate (2026-12-05)
 See [RANKED_ASSIGNMENT_CANDIDATE.md](./RANKED_ASSIGNMENT_CANDIDATE.md). Parent d009b01 Gameplay 47521776327 green (278 unit, 118 DB, 4 selected endurance). Private capped queue, internal atomic pre-seated assignment and account-wide locks, pre-start cancel/expiry release; no live ranked entrypoint or verified provider, no positive rating. New exact CI pending. Next outbox/settlement and ranked runtime/scheduler validation; owner policy/release gates remain. No merge/deploy.
+
+## Ranked settlement candidate (2026-12-05)
+See [RANKED_SETTLEMENT_CANDIDATE.md](./RANKED_SETTLEMENT_CANDIDATE.md). Assignment parent 6e7f8d9 exact Gameplay 47522685884 passed (278 unit/127 DB/4 selected endurance). New separate versioned start, terminal durable outbox, unregistered claim/lease/settle/fail/recover transactions, atomic ledger and lock release. New exact CI pending. No registered worker/real due-index dispatch/positive Standalone proof, no owner policy approval or live ranked. No merge/deploy.
