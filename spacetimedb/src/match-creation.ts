@@ -79,8 +79,10 @@ export function createEngineMatch(
   ctx: Ctx,
   maxSlots: number,
   hostIdentity: Identity = ctx.sender,
-  origin: "manual" | "casual_matchmaking" = "manual",
+  origin: "manual" | "casual_matchmaking" | "ranked_matchmaking" = "manual",
 ): bigint {
+  if (origin === "ranked_matchmaking" && (!ctx.senderAuth.isInternal || !validMatchCapacity(maxSlots)))
+    throw new SenderError("Ranked creation is internal-only and launch-capped");
   if (!validMatchCapacity(maxSlots, MATCH_CAPACITY.engineMaxSlots)) throw new SenderError("Invalid engine capacity");
   // Choose the seed on the authoritative server, not from a player-supplied value.
   // SpacetimeDB context RNG is deterministic for reducer execution, but is not

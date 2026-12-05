@@ -674,6 +674,40 @@ export const playerRating = table(
   },
 );
 
+/** Isolated ranked integration storage. No registered writer or default
+ * policy/verification rows. Verification fixtures are NOT an auth provider. */
+export const rankedPilotPolicy = table(
+  { name: "ranked_pilot_policy" },
+  { id: t.u32().primaryKey(), seasonId: t.string(), policyVersion: t.string(),
+    algorithmVersion: t.string(), phase: t.string(), startsAtUs: t.i64(), endsAtUs: t.i64() },
+);
+export const rankedVerification = table(
+  { name: "ranked_verification" },
+  { accountId: t.u64().primaryKey(), identity: t.identity(), verified: t.bool() },
+);
+/** Only live queue rows; terminal assignment history lives in rankedAssignment. */
+export const rankedQueueTicket = table(
+  { name: "ranked_queue_ticket" },
+  { id: t.u64().primaryKey().autoInc(), accountId: t.u64().unique(), identity: t.identity().unique(),
+    scopeKey: t.string(), policyVersion: t.string(), rating: t.i32(),
+    minSlots: t.u32(), maxSlots: t.u32(), createdAtUs: t.i64(), expiresAtUs: t.i64() },
+);
+const rankedAssignmentEntry = t.object("RankedAssignmentEntry", {
+  accountId: t.u64(), ticketId: t.u64(), slot: t.u32(), memberId: t.u64(), factionId: t.u64(),
+  minSlots: t.u32(), maxSlots: t.u32(), rating: t.i32(),
+});
+export const rankedAssignment = table(
+  { name: "ranked_assignment" },
+  { matchId: t.u64().primaryKey(), seasonId: t.string(), scopeKey: t.string(),
+    policyVersion: t.string(), algorithmVersion: t.string(), assignedAtUs: t.i64(),
+    disposition: t.string(), entries: t.array(rankedAssignmentEntry) },
+);
+/** Account-wide, not season-specific. No time-based unlock. */
+export const rankedAccountLock = table(
+  { name: "ranked_account_lock" },
+  { accountId: t.u64().primaryKey(), matchId: t.u64().index("btree"), ticketId: t.u64() },
+);
+
 const spacetimedb = schema({
   match, matchMember, factionState, botController, ship, shipRefit, shipRoute, motionSchedule,
   worldConfig, worldSpawn, worldChunk, salvageNode,
@@ -687,5 +721,6 @@ const spacetimedb = schema({
   recentPlayerResults, recentMatchmakingTickets, matchOrigin,
   factionElimination, matchPlacement, competitiveStart, competitiveAssessment,
   ratingEvent, playerRating,
+  rankedPilotPolicy, rankedVerification, rankedQueueTicket, rankedAssignment, rankedAccountLock,
 });
 export default spacetimedb;

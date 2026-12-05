@@ -44,3 +44,6 @@ Future adapter:
 ## Verification and next gate
 
 New pure tests: upper-bound proof, 64-ticket adversarial tripartite exhaustion vs 20-ticket complete no-match, mutation/expiry/busy/exclusion, 60 seeded capped-queue independent combinations oracle cases, server-derived admission and corrupt snapshot/verification/lock/scope/cap denial. Existing 300 cases and all existing tests unchanged. No runtime change. CI and local execution not yet verified for this batch. Next: review these tests at exact head, implement isolated private admission/assignment adapter and lock lifecycle, then durable outbox/settlement and real Standalone positive verification. Do not claim milestone complete, public Ranked enabled, or owner policy approved. No merge/deploy.
+
+## Ranked assignment candidate (2026-12-05)
+See [RANKED_ASSIGNMENT_CANDIDATE.md](./RANKED_ASSIGNMENT_CANDIDATE.md). Parent d009b01 Gameplay 47521776327 green (278 unit, 118 DB, 4 selected endurance). Private capped queue, internal atomic pre-seated assignment and account-wide locks, pre-start cancel/expiry release; no live ranked entrypoint or verified provider, no positive rating. New exact CI pending. Next outbox/settlement and ranked runtime/scheduler validation; owner policy/release gates remain. No merge/deploy.

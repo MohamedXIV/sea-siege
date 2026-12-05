@@ -70,3 +70,6 @@ Parent 110b4ad exact Gameplay 47516033312 green; Antigravity actual Standalone a
 
 ## #74 competitive integration — capped search and admission candidate
 Starting a820d5b exact Gameplay 47519247964 green (272 unit / 118 DB; selected endurance, generated bindings/build, GitGuardian). All parent refs verified and ancestry ahead-only. See COMPETITIVE_INTEGRATION.md for owner policy decisions and isolated ranked admission/search candidate. Separate provisional 20-ticket ranked queue cap proves complete DFS <=7695/8192 steps; no persistent continuation, no casual changes, no production imports. New tests pending exact CI. Next isolated DB adapter with account-wide assignment locks and then outbox/settlement; verified-account source and owner policy approval remain required before activation. No merge/deploy.
+
+## Ranked assignment candidate (2026-12-05)
+See [RANKED_ASSIGNMENT_CANDIDATE.md](./RANKED_ASSIGNMENT_CANDIDATE.md). Parent d009b01 Gameplay 47521776327 green (278 unit, 118 DB, 4 selected endurance). Private capped queue, internal atomic pre-seated assignment and account-wide locks, pre-start cancel/expiry release; no live ranked entrypoint or verified provider, no positive rating. New exact CI pending. Next outbox/settlement and ranked runtime/scheduler validation; owner policy/release gates remain. No merge/deploy.
