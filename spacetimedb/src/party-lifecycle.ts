@@ -1,6 +1,7 @@
 import type {ReducerCtx} from "spacetimedb/server";
 import type spacetimedb from "./schema.ts";
 import {PARTY_RULES as rules} from "./sim/party-policy.ts";
+import {endPartyBundle} from "./party-queue-bundle.ts";
 type Ctx=ReducerCtx<typeof spacetimedb.schemaType>;
 export function partyMembers(ctx:Ctx,partyId:bigint){
   const rows=[];
@@ -25,6 +26,7 @@ export function deletePartyInvite(ctx:Ctx,id:bigint){
 }
 function clearInvites(ctx:Ctx,partyId:bigint){for(const i of partyInvites(ctx,partyId))deletePartyInvite(ctx,i.id);}
 export function closeParty(ctx:Ctx,partyId:bigint){
+  endPartyBundle(ctx,partyId,"cancelled");
   clearInvites(ctx,partyId);
   for(const m of partyMembers(ctx,partyId))ctx.db.partyMember.accountId.delete(m.accountId);
   const timer=ctx.db.partyExpiry.partyId.find(partyId);
@@ -34,6 +36,7 @@ export function closeParty(ctx:Ctx,partyId:bigint){
 export function bumpPartyRevision(ctx:Ctx,partyId:bigint,leaderId?:bigint){
   const party=ctx.db.socialParty.id.find(partyId);
   if(!party||party.revision>=rules.maxRevision)throw Error("Invalid party revision");
+  endPartyBundle(ctx,partyId,"cancelled");
   clearInvites(ctx,partyId);
   ctx.db.socialParty.id.update({...party,leaderId:leaderId??party.leaderId,revision:party.revision+1});
 }

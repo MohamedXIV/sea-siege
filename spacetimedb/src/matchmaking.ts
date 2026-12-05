@@ -4,7 +4,6 @@ import spacetimedb, { matchmakingTicketExpiry, matchmakingRetry } from "./schema
 import { ADMISSION_WINDOWS } from "./sim/admission-policy.ts";
 import {
   MATCHMAKING_RULES,
-  selectCompatibleMatchGroup,
   selectMyMatchmakingTickets,
   ticketExpiryDeadlineUs,
   validateMatchmakingRequest,
@@ -15,6 +14,10 @@ import {
   tryAdmitMatchmakingLobby,
 } from "./match-admission.ts";
 import { createEngineMatch, seatHumanPlayer } from "./match-creation.ts";
+import {selectWholeQueueUnits} from "./sim/party-matchmaking-policy.ts";
+import {bundleTickets,endPartyBundle} from "./party-queue-bundle.ts";
+import {partyMembers,bumpPartyRevision} from "./party-lifecycle.ts";
+import {socialContactAllowed} from "./social-access.ts";
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 const RETRY_SINGLETON = 0;
@@ -58,6 +61,12 @@ function expireTicketRow(
     expiresAtUs: bigint;
   },
 ): void {
+  const link=ctx.db.partyQueueSeat.ticketId.find(ticket.id);
+  if(link){
+    endPartyBundle(ctx,link.partyId,"expired");
+    if(ctx.db.socialParty.id.find(link.partyId))bumpPartyRevision(ctx,link.partyId);
+    return;
+  }
   disarmTicketExpiry(ctx, ticket.id);
   ctx.db.matchmakingTicket.id.update({ ...ticket, status: "expired" });
 }
@@ -69,70 +78,90 @@ function expireTicketRow(
  * throwing or leaking counters, and atomically creates a pre-seated lobby +
  * disarms all expiry timers + marks all group tickets matched.
  */
-function tryFormMatch(ctx: Ctx, targetTicketId?: bigint): void {
-  const nowUs = ctx.timestamp.microsSinceUnixEpoch;
-  const queuedRows = Array.from(ctx.db.matchmakingTicket.status.filter("queued"));
-  const liveCandidates: Array<{
-    row: (typeof queuedRows)[number];
-    id: bigint;
-    identityKey: string;
-    mode: string;
-    minSlots: number;
-    maxSlots: number;
-    createdAtUs: bigint;
-  }> = [];
+/** Bounded active player-row scan. Expiry uses a fresh lookup because one
+ * bundle termination can invalidate multiple rows of the original snapshot. */
+export function sweepQueuedTickets(ctx:Ctx){
+  const rows=[];
+  for(const row of ctx.db.matchmakingTicket.status.filter("queued")){
+    if(rows.length>=MATCHMAKING_RULES.maxActiveQueuedTickets)throw Error("Matchmaking queue bound violated");
+    rows.push(row);
+  }
+  const now=ctx.timestamp.microsSinceUnixEpoch;
+  for(const row of rows){
+    const current=ctx.db.matchmakingTicket.id.find(row.id);
+    if(current?.status==="queued"&&current.expiresAtUs<=now)expireTicketRow(ctx,current);
+  }
+  return rows.filter(r=>ctx.db.matchmakingTicket.id.find(r.id)?.status==="queued");
+}
 
-  for (const row of queuedRows) {
-    if (nowUs >= row.expiresAtUs) {
-      expireTicketRow(ctx, row);
+/** One world per invocation. Whole unit DP preserves solo FIFO ordering;
+ * never flatten before selection. */
+export function tryFormMatch(ctx:Ctx,targetTicketId?:bigint):void{
+  const rows=sweepQueuedTickets(ctx);
+  type Row=(typeof rows)[number];
+  type Unit={id:bigint;createdAtUs:bigint;minSlots:number;maxSlots:number;mode:string;size:number;partyId:bigint;rows:Row[]};
+  const units:Unit[]=[],seenParties=new Set<bigint>(),identities=new Set<string>();
+  for(const row of rows){
+    if(ctx.db.matchmakingTicket.id.find(row.id)?.status!=="queued")continue;
+    const link=ctx.db.partyQueueSeat.ticketId.find(row.id);
+    if(!link){
+      units.push({...row,size:1,partyId:0n,rows:[row]});continue;
+    }
+    if(seenParties.has(link.partyId))continue;
+    seenParties.add(link.partyId);
+    const b=ctx.db.partyQueueBundle.partyId.find(link.partyId),p=ctx.db.socialParty.id.find(link.partyId);
+    const tickets=bundleTickets(ctx,link.partyId);
+    if(!b||!tickets)throw Error("Missing party bundle");
+    const members=partyMembers(ctx,link.partyId);
+    const valid=ctx.db.partyControl.id.find(0)?.enabled&&p&&p.revision===b.revision&&p.expiresAtUs>ctx.timestamp.microsSinceUnixEpoch&&
+      members.length===tickets.length&&members.some(m=>m.accountId===p.leaderId)&&
+      members.every(m=>m.readyRevision===p.revision&&
+        !!ctx.db.playerProfile.accountId.find(m.accountId)&&
+        tickets.some(t=>ctx.db.playerAccount.id.find(m.accountId)?.identity.isEqual(t.identity))&&
+        members.every(n=>socialContactAllowed(ctx,m.accountId,n.accountId)))&&
+      tickets.every(t=>t.mode===row.mode&&t.minSlots===row.minSlots&&t.maxSlots===row.maxSlots&&t.createdAtUs===row.createdAtUs&&t.expiresAtUs===row.expiresAtUs);
+    if(!valid){
+      endPartyBundle(ctx,link.partyId,"cancelled");if(p)bumpPartyRevision(ctx,p.id);
       continue;
     }
-    liveCandidates.push({
-      row,
-      id: row.id,
-      identityKey: row.identity.toHexString(),
-      mode: row.mode,
-      minSlots: row.minSlots,
-      maxSlots: row.maxSlots,
-      createdAtUs: row.createdAtUs,
-    });
+    units.push({id:tickets[0]!.id,createdAtUs:row.createdAtUs,minSlots:row.minSlots,maxSlots:row.maxSlots,mode:row.mode,size:tickets.length,partyId:link.partyId,rows:tickets});
   }
-
-  // Retry considers all live candidates in FIFO order, not just the most
-  // recent enqueue. At most one world allocation per invocation.
-  liveCandidates.sort((a,b)=>a.createdAtUs < b.createdAtUs ? -1 : a.createdAtUs > b.createdAtUs ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const targets = targetTicketId === undefined ? liveCandidates.map(c=>c.id) : [targetTicketId];
-  let group: typeof liveCandidates | null = null;
-  let blocked = false;
-  for (const target of targets) {
-    const candidate = selectCompatibleMatchGroup(liveCandidates, target, MATCHMAKING_RULES.maxScanCandidates);
-    if (!candidate) continue;
-    if (!tryAdmitMatchmakingLobby(ctx, candidate[0]!.row.identity)) { blocked = true; continue; }
-    group = candidate;
-    break;
+  units.sort((a,b)=>a.createdAtUs<b.createdAtUs?-1:a.createdAtUs>b.createdAtUs?1:a.id<b.id?-1:1);
+  // Canonical enqueue/projection should guarantee this; fail closed if corrupt.
+  for(const u of units)for(const r of u.rows){
+    const key=r.identity.toHexString();
+    if(identities.has(key))throw Error("Duplicate active matchmaking identity");
+    identities.add(key);
   }
-  if (!group) {
-    if (blocked) armRetry(ctx);
-    else if (targetTicketId === undefined) disarmRetry(ctx);
-    stopRetryIfEmpty(ctx);
-    return;
+  const targetUnit=units.find(u=>u.rows.some(r=>r.id===targetTicketId));
+  const targets=targetTicketId===undefined?units:targetUnit?[targetUnit]:[];
+  let group:Unit[]|null=null,blocked=false;
+  for(const target of targets){
+    const candidate=selectWholeQueueUnits(units,target.id);
+    if(!candidate)continue;
+    if(!tryAdmitMatchmakingLobby(ctx,candidate[0]!.rows[0]!.identity)){blocked=true;continue;}
+    group=candidate;break;
   }
-  const hostIdentity = group[0]!.row.identity;
-  const matchId = createEngineMatch(ctx, group.length, hostIdentity, "casual_matchmaking");
-  for (let slot = 1; slot < group.length; slot++) {
-    seatHumanPlayer(ctx, matchId, group[slot]!.row.identity, slot);
+  if(!group){
+    if(blocked)armRetry(ctx);else if(targetTicketId===undefined)disarmRetry(ctx);
+    stopRetryIfEmpty(ctx);return;
   }
-  for (const entry of group) {
-    disarmTicketExpiry(ctx, entry.row.id);
-    ctx.db.matchmakingTicket.id.update({
-      ...entry.row,
-      status: "matched",
-      matchedMatchId: matchId,
-    });
+  const seats=group.flatMap(u=>u.rows);
+  const matchId=createEngineMatch(ctx,seats.length,seats[0]!.identity,"casual_matchmaking");
+  for(let slot=1;slot<seats.length;slot++)seatHumanPlayer(ctx,matchId,seats[slot]!.identity,slot);
+  for(const u of group){
+    if(u.partyId!==0n){
+      const p=ctx.db.socialParty.id.find(u.partyId)!;
+      endPartyBundle(ctx,u.partyId,"matched",matchId);
+      ctx.db.socialParty.id.update({...p,lastMatchId:matchId});
+      bumpPartyRevision(ctx,u.partyId);
+    }else{
+      const row=u.rows[0]!;
+      disarmTicketExpiry(ctx,row.id);
+      ctx.db.matchmakingTicket.id.update({...row,status:"matched",matchedMatchId:matchId});
+    }
   }
-  // A bounded follow-up pass may find another group. No wake with empty queue.
-  if (liveCandidates.length - group.length >= MATCHMAKING_RULES.minSlots) armRetry(ctx);
-  else disarmRetry(ctx);
+  if(identities.size-seats.length>=MATCHMAKING_RULES.minSlots)armRetry(ctx);else disarmRetry(ctx);
 }
 
 /** Internal one-shot retry, exact timer guard; no periodic idle work. */
@@ -167,6 +196,7 @@ export const enqueueMatchmakingTicket = spacetimedb.reducer(
     if (latest) {
       const same = latest.mode === validated.mode && latest.minSlots === validated.minSlots && latest.maxSlots === validated.maxSlots;
       if (latest.status === "queued" && nowUs < latest.expiresAtUs) {
+        if(ctx.db.partyQueueSeat.ticketId.find(latest.id))throw new SenderError("You already have an active party matchmaking ticket");
         if (same) return; // No quota charge, existing retry timer handles blocked work.
         throw new SenderError("You already have an active matchmaking ticket");
       }
@@ -184,12 +214,8 @@ export const enqueueMatchmakingTicket = spacetimedb.reducer(
 
     // Hard bound on canonical queued rows, including overdue rows whose
     // scheduled callback has not run. Never accumulate an unbounded backlog.
-    let activeQueued = 0;
-    for (const row of ctx.db.matchmakingTicket.status.filter("queued")) {
-      if (nowUs >= row.expiresAtUs) { expireTicketRow(ctx, row); continue; }
-      activeQueued++;
-      if (activeQueued >= MATCHMAKING_RULES.maxActiveQueuedTickets) throw new SenderError("Matchmaking queue capacity reached; try again later");
-    }
+    if(sweepQueuedTickets(ctx).length>=MATCHMAKING_RULES.maxActiveQueuedTickets)
+      throw new SenderError("Matchmaking queue capacity reached; try again later");
 
     consumeAdmissionWindow(
       ctx,
@@ -242,8 +268,10 @@ export const cancelMatchmakingTicket = spacetimedb.reducer(
     }
     if (ticket.status === "cancelled" || ticket.status === "expired") return;
     if (ticket.status === "matched") throw new SenderError("Matchmaking ticket is already matched");
-    disarmTicketExpiry(ctx, ticket.id);
     const status = ctx.timestamp.microsSinceUnixEpoch >= ticket.expiresAtUs ? "expired" : "cancelled";
+    const link=ctx.db.partyQueueSeat.ticketId.find(ticket.id);
+    if(link){endPartyBundle(ctx,link.partyId,status);bumpPartyRevision(ctx,link.partyId);return;}
+    disarmTicketExpiry(ctx, ticket.id);
     ctx.db.matchmakingTicket.id.update({ ...ticket, status });
     stopRetryIfEmpty(ctx);
   },

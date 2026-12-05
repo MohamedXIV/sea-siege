@@ -110,6 +110,9 @@ export const setPartyReady=spacetimedb.reducer({partyId:t.u64(),revision:t.u32()
   const actor=partyCaller(ctx);if(ready)requirePartyEnabled(ctx);
   const p=liveParty(ctx,partyId),m=ctx.db.partyMember.accountId.find(actor);
   if(p.revision!==revision||m?.partyId!==partyId)throw unavailable();
+  if(!ready&&ctx.db.partyQueueBundle.partyId.find(partyId)){
+    bumpPartyRevision(ctx,partyId);return;
+  }
   const value=ready?revision:0;
   if(m.readyRevision!==value)ctx.db.partyMember.accountId.update({...m,readyRevision:value});
 });

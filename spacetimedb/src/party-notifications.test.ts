@@ -177,3 +177,75 @@ it("contact removal or block permanently revokes pending invitation; re-friend n
   test.withReducerTx(players[1]!,ctx=>mod.unblockPlayer(ctx,{blockId:block}));
   friend(0,1);expect(invites()).toEqual([]);expect(()=>accept(1,second)).toThrow("Party unavailable");
 });
+
+function mixedSetup(){
+  const s=setup();s.enable();
+  const party=(leader:number,others:number[])=>{
+    s.create(leader);const id=s.roster(leader)[0]!.partyId;
+    for(const i of others){s.friend(leader,i);s.join(leader,i,id);}
+    const rev=s.roster(leader)[0]!.revision;
+    for(const i of [leader,...others])s.ready(i,id,rev);
+    return {id,rev,leader};
+  };
+  const queue=(p:{id:bigint;rev:number;leader:number},minSlots=4,maxSlots=4)=>s.test.withReducerTx(s.players[p.leader]!,ctx=>mod.enqueueReadyParty(ctx,{partyId:p.id,revision:p.rev,minSlots,maxSlots}));
+  const solo=(i:number,minSlots=4,maxSlots=4)=>s.test.withReducerTx(s.players[i]!,ctx=>mod.enqueueMatchmakingTicket(ctx,{mode:"casual",minSlots,maxSlots}));
+  const ticket=(i:number)=>mod.myMatchmakingTickets(s.test.viewContext(s.players[i]!))[0]!;
+  return {...s,party,queue,solo,ticket};
+}
+it.each([{parts:[2,1,1]},{parts:[2,2]},{parts:[3,1]},{parts:[4]}])("mixed full allocation without splitting ($parts)",({parts})=>{
+  const s=mixedSetup();let offset=0;
+  for(const size of parts){
+    if(size===1){s.solo(offset);offset++;continue;}
+    const p=s.party(offset,Array.from({length:size-1},(_,i)=>offset+i+1));
+    s.queue(p);offset+=size;
+  }
+  expect(offset).toBe(4);expect(s.test.db.match.count()).toBe(1n);
+  const id=s.ticket(0).matchedMatchId;
+  for(let i=0;i<4;i++)expect(s.ticket(i)).toMatchObject({status:"matched",matchedMatchId:id});
+  expect([...s.test.db.matchMember.matchId.filter(id)]).toHaveLength(4);
+  expect(s.test.db.partyQueueBundle.count()).toBe(0n);expect(s.test.db.partyQueueSeat.count()).toBe(0n);
+  expect(s.test.db.matchmakingTicketExpiry.count()).toBe(0n);expect(s.test.db.matchmakingRetry.count()).toBe(0n);
+});
+it("incompatible sizes cannot split party; duplicate retry and solo conflict",()=>{
+  const s=mixedSetup(),p=s.party(0,[1]);s.queue(p,3,4);s.queue(p,3,4);
+  expect(s.test.db.matchmakingTicket.count()).toBe(2n);
+  expect(s.test.db.admissionWindow.key.find("global:matchmaking_enqueue:hour")?.accepted).toBe(2);
+  expect(()=>s.solo(1,3,4)).toThrow("active party matchmaking");
+  s.solo(2,2,2);expect(s.test.db.match.count()).toBe(0n);
+  s.solo(3,3,3);
+  expect(s.ticket(0).matchedMatchId).toBe(s.ticket(1).matchedMatchId);
+  expect(s.ticket(3).matchedMatchId).toBe(s.ticket(0).matchedMatchId);
+  expect(s.ticket(2).status).toBe("queued");
+});
+it.each(["cancel","unready","leave","expire","block"])("bundle cancellation via %s invalidates every seat and consent",action=>{
+  const s=mixedSetup(),p=s.party(0,[1]);s.queue(p);
+  const ticket=s.ticket(1),timer=s.test.db.matchmakingTicketExpiry.ticketId.find(ticket.id)!;
+  expect(()=>s.test.withReducerTx(s.players[2]!,ctx=>mod.cancelMatchmakingTicket(ctx,{ticketId:ticket.id}))).toThrow("unavailable");
+  if(action==="cancel")s.test.withReducerTx(s.players[1]!,ctx=>mod.cancelMatchmakingTicket(ctx,{ticketId:ticket.id}));
+  if(action==="unready")s.test.withReducerTx(s.players[1]!,ctx=>mod.setPartyReady(ctx,{partyId:p.id,revision:p.rev,ready:false}));
+  if(action==="leave")s.test.withReducerTx(s.players[1]!,ctx=>mod.leaveSocialParty(ctx,{partyId:p.id}));
+  if(action==="block")s.test.withReducerTx(s.players[1]!,ctx=>mod.blockPlayer(ctx,{targetId:s.ids[0]!}));
+  if(action==="expire"){
+    s.test.clock.advance(TimeDuration.fromMillis(300000));
+    s.test.withReducerTx(s.internal,ctx=>mod.expireMatchmakingTicket(ctx,{arg:timer}));
+  }
+  for(let i=0;i<2;i++)expect(s.ticket(i).status).toBe(action==="expire"?"expired":"cancelled");
+  expect(s.test.db.partyQueueBundle.count()).toBe(0n);expect(s.test.db.partyQueueSeat.count()).toBe(0n);
+  expect(s.test.db.matchmakingTicketExpiry.count()).toBe(0n);
+  expect(s.roster(0)[0]!.revision).toBeGreaterThan(p.rev);
+  expect(()=>s.queue(p)).toThrow("Party unavailable");
+  s.solo(1);expect(s.ticket(1).status).toBe("queued");
+  s.test.withReducerTx(s.internal,ctx=>mod.expireMatchmakingTicket(ctx,{arg:timer}));
+  expect(s.ticket(1).status).toBe("queued");
+});
+it("atomic mixed allocation rollback keeps existing whole bundle queued",()=>{
+  const s=mixedSetup(),p=s.party(0,[1]);s.queue(p,3,3);
+  expect(()=>s.test.withReducerTx(s.players[2]!,ctx=>{
+    mod.enqueueMatchmakingTicket(ctx,{mode:"casual",minSlots:3,maxSlots:3});throw Error("forced allocation rollback");
+  })).toThrow("forced allocation rollback");
+  expect(s.test.db.match.count()).toBe(0n);
+  expect(s.test.db.partyQueueBundle.count()).toBe(1n);expect(s.test.db.partyQueueSeat.count()).toBe(2n);
+  expect(s.ticket(0).status).toBe("queued");expect(s.ticket(1).status).toBe("queued");
+  expect(s.test.db.matchmakingTicket.count()).toBe(2n);
+  s.solo(2,3,3);expect(s.test.db.match.count()).toBe(1n);
+});

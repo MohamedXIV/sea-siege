@@ -733,3 +733,5 @@ export { mySocialNotifications, markNotificationRead, dismissNotification } from
 export { createSocialParty, invitePartyFriend, acceptPartyInvite, declinePartyInvite, leaveSocialParty, kickPartyMember, disbandSocialParty, setPartyReady, expireSocialParty, expirePartyInvite } from "./social-party.ts";
 export { mySocialParty, myPartyInvites } from "./party-views.ts";
 export { launchReadyParty } from "./party-launch.ts";
+
+export { enqueueReadyParty } from "./party-queue.ts";
