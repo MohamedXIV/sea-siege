@@ -22,6 +22,19 @@ A/B/C are working theme IDs, not final faction names, historical nations, or pla
 
 **Scope now:** theme A only. No additional B/C asset production, faction-specific stats or mechanics, unlock system, economy, entitlements, UI, persistence, migration or runtime changes. No unlock conditions, monetization, gameplay divergence or release date decided. Future themes remain separate from match ownership colors and existing faction-slot authority. Keep existing object IDs/stat sources; eventual visual variants can reference the same object definitions. The owner accepted the direction, not all assets, scale/collision, lighting, rigging, or production release gates. Continue visual experimentation; no final Visual Bible yet.
 
+## Owner decision — diegetic ownership markers and cosmetic unlockables (2026-12-06)
+
+Ownership must be readable on ships and structures themselves, independently of HUD, labels and health bars. Use a layered visual identity:
+- **Primary emblem (required):** a recognizable player/operator insignia on a sufficiently large, camera-visible armor plate, deck, turret roof, building roof or sign panel. Integrate it into the material and construction of the object, not a floating UI sticker.
+- **Secondary ownership color (required):** restrained painted panels, stripes, chevrons, bands or trim. Retain neutral material identity; no full-body team recolor. Match ownership colors remain distinct and readable even when players select similar cosmetics.
+- **Flag/pennant/banner (optional):** physically attached to an appropriate mast, tower or gantry; modest size and optional animation. It supplements, never replaces, the emblem and color cues.
+
+Author reusable ownership masks, emblem placement regions/anchors (part ID, local position, orientation and maximum size), and optional flag attachment/pivot metadata alongside existing modular parts, albedo, normal, AO and height maps. Markers follow parent transforms and lighting, preserve material detail and remain recognizable at real gameplay zoom. Prefer a large roof/deck-facing marking over a side-only insignia invisible from overhead. Reserve prominent emblem/sign and flag space on the Command Core and major buildings. Provide a default recognizable emblem and color fallback; test contrast, similar colors, rotating parts, busy scenes, zoom and reduced motion before acceptance. Avoid unnecessary per-instance textures, draw calls or replicated animation state; share reusable cosmetic assets.
+
+**Future cosmetic progression:** alongside the reserved visual themes, players may unlock additional emblems/logos, flags/pennants and decorative ownership marking patterns through progression and points. These are cosmetic choices, not gameplay stats, competitive advantages or authority over team identity. Exact progression rules, point sources/costs, unlock conditions, customization limits, monetization, persistence and entitlement implementation are undecided. Preserve tactical distinguishability regardless of unlocked cosmetics.
+
+**Scope now:** document the direction and accommodate masks/anchors during Theme A art authoring. A local Gunboat A marker study is a sensible future visual test; no unlock system, points economy, account schema, customization UI, runtime integration or additional theme production is authorized by this documentation decision.
+
 ## One logical catalog, separate responsibilities
 
 - **Object definition**: stable namespaced ID, runtime kind, display metadata, role, implemented capabilities, geometry references and authoritative stat projection. Existing sim rules remain sole authority. Do not invent absent mechanics, treat null as zero, or maintain duplicate editable balance.
@@ -48,7 +61,7 @@ Use layered original Aseprite sources: hull or base, independently rotating turr
 
 ## Proposed asset spec per revision
 
-ID/object/ref commit/policy/revision/status; role and stats reference; footprint/collision, world and native pixel scale; canvas and measured opaque bounds; pivot/orientation/swept envelope; parts/parent/pivots/order; muzzle/recoil/engine/wake anchors; layers/tags/frames; pass paths/dimensions/hash; provenance/license; fallback; scale plate and review evidence; runtime/browser/device validation. Unknown fields remain explicit TBD. No fictitious hashes or approval.
+ID/object/ref commit/policy/revision/status; role and stats reference; footprint/collision, world and native pixel scale; canvas and measured opaque bounds; pivot/orientation/swept envelope; parts/parent/pivots/order; muzzle/recoil/engine/wake anchors; ownership masks, emblem placement and optional flag attachment metadata; layers/tags/frames; pass paths/dimensions/hash; provenance/license; fallback; scale plate and review evidence; runtime/browser/device validation. Unknown fields remain explicit TBD. No fictitious hashes or approval.
 
 ## Tool smoke (local session)
 
