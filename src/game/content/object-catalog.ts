@@ -12,6 +12,7 @@ import { weaponPresentation } from "../vfx/weapon-presentation.ts";
 /** Read-only design inventory; server definitions are the sole gameplay authority.
  * Current procedural art measurements are source declarations, not accepted assets. */
 export const CATALOG_SCHEMA_VERSION = 1;
+const LEGACY_LOGICAL_TILE_PX = 40;
 export const ART_REVIEW_STATES = ["legacy", "draft", "candidate", "rework", "blocked", "accepted", "superseded"] as const;
 export type ArtReviewState = typeof ART_REVIEW_STATES[number];
 
@@ -89,7 +90,7 @@ export function structureCatalogEntry(kind: StructureKind) {
       id: `visual:structure:${kind}`, status: "legacy" as const,
       source: "src/game/art/GeminiPixelArt.ts#geminiStructureTexture",
       // Current procedural texture declares 40px per cell; not a new source-density rule.
-      declaredCanvasPx: { w: def.width * 40, h: def.height * 40 },
+      declaredCanvasPx: { w: def.width * LEGACY_LOGICAL_TILE_PX, h: def.height * LEGACY_LOGICAL_TILE_PX },
       declaredBodyPx: null, pivot: "top-left",
       parts: kind === "cannon" ? ["base", "turret", "barrel"] : ["base"],
       weaponPresentation: kind === "cannon" ? { ...weaponPresentation(kind) } : null,
