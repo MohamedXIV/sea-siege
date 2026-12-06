@@ -8,6 +8,20 @@ All existing runtime world art, including the Gemini-derived procedural ships, b
 
 The current 40 logical px/cell and authoritative collision/placement rules are an engineering baseline, not an artistic size prescription. Evaluate visible bodies, weapon overhang, spacing and clearance independently of legacy drawing dimensions. If a better visual design requires a change to authoritative geometry, record the discrepancy and propose a separate reviewed gameplay change; never silently resize collision or change balance in an art pass. Keep the current playable fallback until replacement art is reviewed and validated. No legacy artwork or pilot receives inherited acceptance.
 
+## Owner decision — three expandable visual theme seeds (2026-12-06)
+
+Gunboat Studies 06 (three original native Aseprite studies) is the first owner-approved **visual direction reference**, not production asset acceptance. Retain all three distinct shape families as future faction-art/theme seeds. Start production with only one available-by-default theme; reserve the other two as future unlockables. The roster of themes may expand later.
+
+| Stable working ID | Art reference | Distinctive character | Planned status |
+| --- | --- | --- | --- |
+| theme-a | A-17 Wedge | German WWII-era engineering influence: faceted armor, sharp geometric mass, disciplined industrial construction | Starter, sole current production target |
+| theme-b | B-42 Cast | American WWII-era engineering influence: rounded cast volumes, robust practical machinery, bulky pressure housings | Reserved future unlockable; documentation only |
+| theme-c | C-08 Split | British WWII-era experimental engineering influence: eccentric split/offset forms, unusual but functional machinery, asymmetric construction | Reserved future unlockable; documentation only |
+
+A/B/C are working theme IDs, not final faction names, historical nations, or player/team ownership slots. All share the grounded maritime dieselpunk world, muted weathered industrial materials, mechanical weight, original designs and readable top-down silhouettes. No plastic/fantasy look, historical insignia or obligation to copy legacy shapes. Preserve each distinct design character rather than recoloring a shared hull. Learn from the successful Study 06 direct Aseprite workflow; retain the local native study archive as a review reference (not committed asset binaries).
+
+**Scope now:** theme A only. No additional B/C asset production, faction-specific stats or mechanics, unlock system, economy, entitlements, UI, persistence, migration or runtime changes. No unlock conditions, monetization, gameplay divergence or release date decided. Future themes remain separate from match ownership colors and existing faction-slot authority. Keep existing object IDs/stat sources; eventual visual variants can reference the same object definitions. The owner accepted the direction, not all assets, scale/collision, lighting, rigging, or production release gates. Continue visual experimentation; no final Visual Bible yet.
+
 ## One logical catalog, separate responsibilities
 
 - **Object definition**: stable namespaced ID, runtime kind, display metadata, role, implemented capabilities, geometry references and authoritative stat projection. Existing sim rules remain sole authority. Do not invent absent mechanics, treat null as zero, or maintain duplicate editable balance.
