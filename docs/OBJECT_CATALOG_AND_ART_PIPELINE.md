@@ -2,6 +2,12 @@
 
 Owner direction, 2026-12-06. Learn from the companion RTS project's object/asset catalog and iterative Aseprite workflow, not its land-unit mechanics, private authoring backend or exact tile proportions. This first candidate is read-only and not a production asset replacement.
 
+## Owner decision — legacy visual reset (2026-12-06)
+
+All existing runtime world art, including the Gemini-derived procedural ships, buildings and environmental visuals, was temporary placeholder work for gameplay and technical validation. Preserve it as a historical reference and working fallback, not as a mandatory silhouette, proportion, palette, architecture, source density or visual-size target. Pilot 01 is also a revisable study, not an approved design or a constraint on future work. Start from each object's actual role, capabilities, gameplay stats, and the Water Dystopia identity; explore original designs and shared proportional scale before committing to production assets. Do not retain a shape merely because it already exists.
+
+The current 40 logical px/cell and authoritative collision/placement rules are an engineering baseline, not an artistic size prescription. Evaluate visible bodies, weapon overhang, spacing and clearance independently of legacy drawing dimensions. If a better visual design requires a change to authoritative geometry, record the discrepancy and propose a separate reviewed gameplay change; never silently resize collision or change balance in an art pass. Keep the current playable fallback until replacement art is reviewed and validated. No legacy artwork or pilot receives inherited acceptance.
+
 ## One logical catalog, separate responsibilities
 
 - **Object definition**: stable namespaced ID, runtime kind, display metadata, role, implemented capabilities, geometry references and authoritative stat projection. Existing sim rules remain sole authority. Do not invent absent mechanics, treat null as zero, or maintain duplicate editable balance.
