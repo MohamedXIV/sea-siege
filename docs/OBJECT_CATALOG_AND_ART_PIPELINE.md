@@ -41,6 +41,10 @@ Owner approved programmatic primary/secondary ownership color coding on the same
 
 Local Ownership 08 experiment (Gunboat A-17, based on Naval Rig 07): four illustrative blue/oxide-red/olive/ochre owner pairs and four replaceable original emblems; hull and turret masks plus independently attached static flag. Original 12 part material maps byte-identical. Real Aseprite CLI saved/reopened the native part/mask and emblem layers; 52 total executed checks including original byte equality, visible RGBA/alpha re-export, mask containment/exclusivity, 13 Chromium control checks (zero browser errors), dynamic two-color change, emblem swap, independent rotation and lighting, unmasked RGBA invariant. Offline Canvas CPU reference, actual 0.4 source-to-logical scale canvas without HUD. 70 file hashes verified and archive CRC clean. Local bundle delivered, not committed binary assets. No generated images. Flag currently has color markings rather than a duplicated logo; static, not cloth animation. Possible rearward turret occlusion, flag overhang, color accessibility and real Phaser/GPU batching remain unverified. No gameplay, account, progression, schema, runtime integration or deployment. Further production remains Theme A only.
 
+## Owner decision — future unit veterancy compatibility (2026-12-06)
+
+Owner approved match-local role-sensitive unit/eligible structure XP and four provisional ranks. Full [Unit & Structure Veterancy design](UNIT_VETERANCY_DESIGN.md), tracked in [#94](https://github.com/MohamedXIV/sea-siege/issues/94), is deferred for a dedicated later gameplay session. Keep it distinct from purchased refits, persistent cosmetic progression and ownership. During Theme A art production only reserve optional rank-marker region/anchor and ensure it does not conflict with the ownership emblem, color mask or flag. No gameplay, database, rank UI/FX or progression work now; continue modular buildings and material/lighting experiments.
+
 ## One logical catalog, separate responsibilities
 
 - **Object definition**: stable namespaced ID, runtime kind, display metadata, role, implemented capabilities, geometry references and authoritative stat projection. Existing sim rules remain sole authority. Do not invent absent mechanics, treat null as zero, or maintain duplicate editable balance.
@@ -67,7 +71,7 @@ Use layered original Aseprite sources: hull or base, independently rotating turr
 
 ## Proposed asset spec per revision
 
-ID/object/ref commit/policy/revision/status; role and stats reference; footprint/collision, world and native pixel scale; canvas and measured opaque bounds; pivot/orientation/swept envelope; parts/parent/pivots/order; muzzle/recoil/engine/wake anchors; ownership masks, emblem placement and optional flag attachment metadata; layers/tags/frames; pass paths/dimensions/hash; provenance/license; fallback; scale plate and review evidence; runtime/browser/device validation. Unknown fields remain explicit TBD. No fictitious hashes or approval.
+ID/object/ref commit/policy/revision/status; role and stats reference; footprint/collision, world and native pixel scale; canvas and measured opaque bounds; pivot/orientation/swept envelope; parts/parent/pivots/order; muzzle/recoil/engine/wake anchors; ownership masks, emblem placement and optional flag attachment metadata; optional rank marker region/anchor (future veterancy); layers/tags/frames; pass paths/dimensions/hash; provenance/license; fallback; scale plate and review evidence; runtime/browser/device validation. Unknown fields remain explicit TBD. No fictitious hashes or approval.
 
 ## Tool smoke (local session)
 
