@@ -1,4 +1,4 @@
-import { CONSTRUCTION_RULES, type StructureKind } from "../../../spacetimedb/src/sim/construction";
+import { CONSTRUCTION_RULES, type StructureKind } from "../../../spacetimedb/src/sim/construction.ts";
 
 /** Player-facing building descriptions; server remains source of truth for rules. */
 export const BUILDING_INFO = {
